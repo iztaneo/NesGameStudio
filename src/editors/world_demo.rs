@@ -2,8 +2,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::levels::{
-    CellCollisionKind, CellGraphicRef, LayerDefinition, LayerKind, LevelBounds, LevelDefinition,
-    LevelGraphicTile, LevelTopology, MapCell, MetatileDefinition, SpawnPoint, TileSubRef,
+    CellCollisionKind, CellGraphicRef, ComponentData, LayerDefinition, LayerKind, LevelBounds,
+    LevelDefinition, LevelGraphicTile, LevelTopology, MapCell, MetatileDefinition, PlacedObject,
+    SpawnPoint, TileSubRef, Transform2D,
 };
 use crate::project::NgsProject;
 use crate::workspace::{create_workspace_for_new_game, save_workspace, WorkspaceTemplate};
@@ -12,8 +13,8 @@ use crate::world::commands::{
     register_script, set_node_gameplay_override,
 };
 use crate::world::ids::{
-    FlagId, GameplayProfileId, GraphicAssetId, HandlerId, LevelId, MetatileId, NodeId, PortId,
-    ScriptId, SpawnId, TransitionId,
+    FlagId, GameplayProfileId, GraphicAssetId, HandlerId, LevelId, MetatileId, NodeId, ObjectId,
+    PortId, ScriptId, SpawnId, TransitionId,
 };
 use crate::world::model::{
     ActivationKind, FlagDefinition, NodeKind, NodeVisualPos, ScriptDocumentRef, ScriptEvent,
@@ -357,6 +358,75 @@ pub fn create_and_load_hybrid_demo_workspace(
         TransitionGuard::Always,
     )
     .unwrap();
+
+    // Place starter W5 generic objects (Player, Guard Enemy, and Portals) AFTER node ports exist!
+    if let Some(forest) = doc.levels.get_mut(&LevelId::new("LV_FOREST")) {
+        forest.objects.insert(
+            ObjectId::new("obj_hero"),
+            PlacedObject {
+                id: ObjectId::new("obj_hero"),
+                display_name: "Player Hero".to_string(),
+                asset: None,
+                transform: Transform2D { x: 48.0, y: 176.0, width: 16.0, height: 16.0 },
+                tag: Some("Player".to_string()),
+                components: vec![
+                    ComponentData::PlayerController { player_index: 0, jump_impulse: 5.5 },
+                    ComponentData::Movement { max_speed_x: 2.5, max_speed_y: 6.0, gravity_scale: 1.0 },
+                    ComponentData::Collider { solid: true, offset_x: 2.0, offset_y: 2.0, width: 12.0, height: 14.0 },
+                    ComponentData::Health { current: 100, max: 100 },
+                ],
+                script_bindings: Vec::new(),
+            },
+        );
+        forest.objects.insert(
+            ObjectId::new("obj_forest_guard"),
+            PlacedObject {
+                id: ObjectId::new("obj_forest_guard"),
+                display_name: "Forest Guard".to_string(),
+                asset: None,
+                transform: Transform2D { x: 184.0, y: 176.0, width: 16.0, height: 16.0 },
+                tag: Some("Enemy".to_string()),
+                components: vec![
+                    ComponentData::Movement { max_speed_x: 1.5, max_speed_y: 5.0, gravity_scale: 1.0 },
+                    ComponentData::Collider { solid: true, offset_x: 0.0, offset_y: 0.0, width: 16.0, height: 16.0 },
+                    ComponentData::Health { current: 100, max: 100 },
+                ],
+                script_bindings: Vec::new(),
+            },
+        );
+        forest.objects.insert(
+            ObjectId::new("obj_east_portal"),
+            PlacedObject {
+                id: ObjectId::new("obj_east_portal"),
+                display_name: "Portal -> Village".to_string(),
+                asset: None,
+                transform: Transform2D { x: 992.0, y: 168.0, width: 16.0, height: 24.0 },
+                tag: Some("Portal".to_string()),
+                components: vec![
+                    ComponentData::TriggerRegion { width: 16.0, height: 24.0, repeatable: true },
+                    ComponentData::Portal { port_id: PortId::new("exit_east") },
+                ],
+                script_bindings: Vec::new(),
+            },
+        );
+    }
+    if let Some(village) = doc.levels.get_mut(&LevelId::new("LV_VILLAGE")) {
+        village.objects.insert(
+            ObjectId::new("obj_vault_gate_portal"),
+            PlacedObject {
+                id: ObjectId::new("obj_vault_gate_portal"),
+                display_name: "Dungeon Gate [Key]".to_string(),
+                asset: None,
+                transform: Transform2D { x: 240.0, y: 32.0, width: 32.0, height: 24.0 },
+                tag: Some("Portal".to_string()),
+                components: vec![
+                    ComponentData::TriggerRegion { width: 32.0, height: 24.0, repeatable: true },
+                    ComponentData::Portal { port_id: PortId::new("gate_north") },
+                ],
+                script_bindings: Vec::new(),
+            },
+        );
+    }
 
     // 5. Clean, spacious 2D visual layout so all 9 cards and arrows have generous breathing room
     for (nid, x, y) in [

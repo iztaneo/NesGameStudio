@@ -1,3 +1,4 @@
+use crate::editors::object_actions::ObjectInspectorState;
 use crate::graphics::AutoMemoryMapper;
 use crate::levels::{
     CellCollisionKind, CellGraphicRef, LayerDefinition, LayerKind, LevelBounds, LevelGraphicTile,
@@ -24,6 +25,7 @@ pub enum LevelBrushTool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LevelSidebarTab {
     LayersAndTiles,
+    ObjectsAndScripts,
     BindingAndSettings,
     CellAndAsset8x8,
 }
@@ -57,6 +59,7 @@ pub struct LevelEditorState {
     pub active_level_id: Option<LevelId>,
     pub active_layer_id: Option<LayerId>,
     pub sidebar_tab: LevelSidebarTab,
+    pub object_inspector: ObjectInspectorState,
     pub attach_existing_level_choice: String,
     pub selected_cell_coords: Option<(u32, u32)>,
     pub tool: LevelBrushTool,
@@ -102,6 +105,7 @@ impl Default for LevelEditorState {
             active_level_id: None,
             active_layer_id: None,
             sidebar_tab: LevelSidebarTab::LayersAndTiles,
+            object_inspector: ObjectInspectorState::default(),
             attach_existing_level_choice: String::new(),
             selected_cell_coords: None,
             tool: LevelBrushTool::PaintInstance,

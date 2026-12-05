@@ -379,27 +379,43 @@ impl LevelEditorState {
 
     fn render_tabbed_right_sidebar(&mut self, ui: &mut egui::Ui, project: &mut NgsProject) {
         ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.selectable_value(
                 &mut self.sidebar_tab,
                 LevelSidebarTab::LayersAndTiles,
-                "1. Capas y Tiles",
+                "1. Tiles",
+            );
+            ui.selectable_value(
+                &mut self.sidebar_tab,
+                LevelSidebarTab::ObjectsAndScripts,
+                "2. Objetos",
             );
             ui.selectable_value(
                 &mut self.sidebar_tab,
                 LevelSidebarTab::BindingAndSettings,
-                "2. Vinculacion",
+                "3. Vinculo",
             );
             ui.selectable_value(
                 &mut self.sidebar_tab,
                 LevelSidebarTab::CellAndAsset8x8,
-                "3. Tile 8x8",
+                "4. 8x8",
             );
         });
         ui.separator();
 
         match self.sidebar_tab {
             LevelSidebarTab::LayersAndTiles => self.render_tab_layers_and_palettes(ui, project),
+            LevelSidebarTab::ObjectsAndScripts => {
+                if let Some(active_lv_id) = self.active_level_id.clone() {
+                    let bound = self.bound_node_id.clone();
+                    self.object_inspector.render_objects_and_scripts_tab(
+                        ui,
+                        project,
+                        &active_lv_id,
+                        bound.as_ref(),
+                    );
+                }
+            }
             LevelSidebarTab::BindingAndSettings => {
                 self.render_tab_binding_and_settings(ui, project)
             }
@@ -984,10 +1000,19 @@ impl LevelEditorState {
                 ),
             );
             if canvas_rect.intersects(obj_rect) {
-                painter.rect_stroke(
-                    obj_rect,
-                    2.0,
-                    Stroke::new(1.8, Color32::from_rgb(255, 215, 90)),
+                let is_sel = self.object_inspector.selected_object_id.as_ref() == Some(&obj.id);
+                let col = if is_sel {
+                    Color32::from_rgb(120, 235, 255)
+                } else {
+                    Color32::from_rgb(255, 215, 90)
+                };
+                painter.rect_stroke(obj_rect, 2.0, Stroke::new(if is_sel { 2.4 } else { 1.8 }, col));
+                painter.text(
+                    obj_rect.min + Vec2::new(0.0, -3.0),
+                    egui::Align2::LEFT_BOTTOM,
+                    &obj.display_name,
+                    egui::FontId::proportional(11.0),
+                    col,
                 );
             }
         }

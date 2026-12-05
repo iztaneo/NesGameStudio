@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use crate::levels::CellGraphicRef;
+use crate::levels::{CellGraphicRef, ComponentData};
 use crate::world::ids::{
     BindingId, GameplayProfileId, HandlerId, LevelId, NodeId, PortId, ScriptId, SpawnId,
     TransitionId,
@@ -83,6 +83,12 @@ pub enum ValidationErrorKind {
     MetatileDimensionMismatch {
         level_id: LevelId,
         metatile_id: String,
+    },
+    PortalObjectMissingNodePort {
+        node_id: NodeId,
+        level_id: LevelId,
+        object_id: String,
+        port_id: PortId,
     },
 }
 
@@ -289,17 +295,41 @@ fn validate_nodes_and_containment(doc: &WorldDocument, diags: &mut Vec<Validatio
         }
 
         if let Some(level_id) = &node.level_id {
-            if !doc.levels.contains_key(level_id) {
-                diags.push(ValidationDiagnostic::new(
-                    ValidationErrorKind::MissingAttachedLevel {
-                        node_id: node.id.clone(),
-                        level_id: level_id.clone(),
-                    },
-                    format!(
-                        "Node '{}' references missing LevelId '{}'",
-                        node.id, level_id
-                    ),
-                ));
+            match doc.levels.get(level_id) {
+                None => {
+                    diags.push(ValidationDiagnostic::new(
+                        ValidationErrorKind::MissingAttachedLevel {
+                            node_id: node.id.clone(),
+                            level_id: level_id.clone(),
+                        },
+                        format!(
+                            "Node '{}' references missing LevelId '{}'",
+                            node.id, level_id
+                        ),
+                    ));
+                }
+                Some(lv) => {
+                    for obj in lv.objects.values() {
+                        for comp in &obj.components {
+                            if let ComponentData::Portal { port_id } = comp {
+                                if !node.ports.contains_key(port_id) {
+                                    diags.push(ValidationDiagnostic::new(
+                                        ValidationErrorKind::PortalObjectMissingNodePort {
+                                            node_id: node.id.clone(),
+                                            level_id: level_id.clone(),
+                                            object_id: obj.id.0.clone(),
+                                            port_id: port_id.clone(),
+                                        },
+                                        format!(
+                                            "Portal object '{}' in level '{}' references PortId '{}' which is missing on node '{}'",
+                                            obj.id, level_id, port_id, node.id
+                                        ),
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
