@@ -912,7 +912,7 @@ Estado de todas: ⏳ **Pendiente** (nada implementado). Cada fase = PR(s) peque�
 | 1 | **W1** `WorldGraph`/`LevelMap` y validadores puros | 🔴 | ✅ `src/world/{mod,ids,model,validation,commands,tests}.rs`, `src/levels/{mod,model}.rs` | ✅ `T01–T10` (`10/10 ok`) | — |
 | 2 | **W2** Persistencia versionada y migración | 🔴 | ✅ `src/world/{persistence,persistence_tests}.rs`, `src/workspace.rs` (`world/`, `levels/`, `serde`/`serde_json`, escritura atómica) | ✅ `T11–T16` (`6/6 ok`) | Corrige C4 (escritura ignorada y placeholder explícito) |
 | 3 | **W3** World Studio (grafo editable) | 🟠 | ✅ `src/editors/{world,world_actions,world_tests}.rs`, pestaña `ActiveTab::WorldStudio` en `src/main.rs` | ✅ `T17–T20` (`4/4 ok`) | — |
-| 4 | **W4** Level Studio (mapas reales) | 🟠 | Canvas > 256×240, capas, *Edit Asset* vs *Paint Instance* | T21–T26 | Fase 5 (lienzo de mapas/colisiones) |
+| 4 | **W4** Level Studio (mapas reales) | 🟠 | ✅ `src/editors/{levels,level_actions,level_tests}.rs`, `LevelGraphicTile`, pestaña `ActiveTab::LevelStudio` | ✅ `T21–T26` (`6/6 ok`) | Fase 5 (lienzo de mapas/colisiones) |
 | 5 | **W5** Objetos, componentes, portales y `GameplayProfile` | 🟠 | Vocabulario de componentes; bindings pendientes marcados *NOT EXECUTABLE YET* | T27–T30 | Fase 4 (colisiones) |
 | 6 | **W6** NGScript 1.0 **EN**: parser, semántica, C, registry, editor | 🔴 | `src/ngscript/*`, `docs/ngscript-stdlib.md` | T31–T44 | Fase 4 (transpilador) |
 | 7 | **W7** Runtime de juego nuevo + E2E ejecutado | 🔴 | `export_native_new_game` (PC C99/C11) con juego híbrido ejecutado | T45–T51 | Fase 4 + parte de Fase 3 (cámaras) |
@@ -957,4 +957,5 @@ Estado de todas: ⏳ **Pendiente** (nada implementado). Cada fase = PR(s) peque�
 | 2026-12-05 | **W1 completado**: modelo puro `WorldGraph` + `LevelMap` (`src/world/*`, `src/levels/*`), IDs estables, comandos transaccionales y validadores con `T01–T10` en verde sin regresiones | ✅ Gate W1 PASS |
 | 2026-12-05 | **W2 completado**: persistencia versionada `world/world.json` + `world/graph_layout.json` + `levels/<LevelId>.json` con `serde`/`serde_json`, escritura atómica, bloqueo de *path traversal* y migración transaccional compatible con `v2.2` (`T11–T16` en verde) | ✅ Gate W2 PASS |
 | 2026-12-05 | **W3 completado**: `World Studio` (`src/editors/world.rs` + `world_actions.rs`) con árbol jerárquico, canvas de grafos 2D (zoom/pan, contención vs rutas, estados de evidencia, carriles paralelos de portales) e inspector (`T17–T20` en verde) | ✅ Gate W3 PASS |
-| — | W4 … W10 | ⏳ Pendiente (`W4–W10` no iniciadas) |
+| 2026-12-05 | **W4 completado**: `Level Studio` (`src/editors/levels.rs` + `level_actions.rs`), mapas > `256×240`, capas/colisiones/metatiles no contiguos, `Undo`/`Redo` multicapa, copiar/pegar y separación estricta *Paint Instance* vs *Edit Asset* (`T21–T26` en verde) | ✅ Gate W4 PASS |
+| — | W5 … W10 | ⏳ Pendiente (`W5–W10` no iniciadas) |

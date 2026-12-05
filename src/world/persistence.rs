@@ -5,13 +5,14 @@ use std::io::Write;
 use std::path::Path;
 
 use crate::levels::{
-    LayerDefinition, LayerKind, LevelBounds, LevelDefinition, LevelTopology, SpawnPoint,
+    LayerDefinition, LayerKind, LevelBounds, LevelDefinition, LevelGraphicTile, LevelTopology,
+    SpawnPoint,
 };
 use crate::workspace::{ sanitize_slug, WorkspaceTemplate };
 use crate::world::commands::{attach_level, create_node, register_level, set_node_gameplay_override};
 use crate::world::ids::{
-    BindingId, FlagId, GameplayProfileId, LevelId, NodeId, ProjectId, ScriptId, SpawnId,
-    StableIdAllocator, TransitionId,
+    BindingId, FlagId, GameplayProfileId, GraphicAssetId, LevelId, NodeId, ProjectId, ScriptId,
+    SpawnId, StableIdAllocator, TransitionId,
 };
 use crate::world::model::{
     FlagDefinition, GameplayProfile, NodeKind, ScriptBinding, ScriptDocumentRef, WorldDocument,
@@ -31,6 +32,8 @@ struct WorldManifestDto {
     nodes: BTreeMap<NodeId, WorldNode>,
     transitions: BTreeMap<TransitionId, WorldTransition>,
     profiles: BTreeMap<GameplayProfileId, GameplayProfile>,
+    #[serde(default)]
+    graphic_tiles: BTreeMap<GraphicAssetId, LevelGraphicTile>,
     level_ids: Vec<LevelId>,
     scripts: BTreeMap<ScriptId, ScriptDocumentRef>,
     bindings: BTreeMap<BindingId, ScriptBinding>,
@@ -154,6 +157,7 @@ pub fn save_world_to_workspace(world: &WorldDocument, workspace_root: &Path) -> 
         nodes: world.nodes.clone(),
         transitions: world.transitions.clone(),
         profiles: world.profiles.clone(),
+        graphic_tiles: world.graphic_tiles.clone(),
         level_ids,
         scripts: world.scripts.clone(),
         bindings: world.bindings.clone(),
@@ -260,6 +264,7 @@ pub fn load_world_from_workspace(workspace_root: &Path) -> Result<Option<WorldDo
         nodes: dto.nodes,
         transitions: dto.transitions,
         profiles: dto.profiles,
+        graphic_tiles: dto.graphic_tiles,
         levels,
         scripts: dto.scripts,
         bindings: dto.bindings,

@@ -62,6 +62,7 @@ pub struct WorldEditorState {
     pub last_diagnostic: Option<String>,
     pub last_info_banner: Option<String>,
     pub pending_level_studio_notice: Option<String>,
+    pub requested_open_level: Option<LevelId>,
 }
 
 impl Default for WorldEditorState {
@@ -88,6 +89,7 @@ impl Default for WorldEditorState {
             last_diagnostic: None,
             last_info_banner: None,
             pending_level_studio_notice: None,
+            requested_open_level: None,
         }
     }
 }
@@ -655,13 +657,15 @@ impl WorldEditorState {
         }
     }
 
-    /// Handles double-click on a node (`W3 #7`): if it owns a `LevelId`, informs honestly that
-    /// `Level Studio` belongs to `W4` without inventing fake map content.
+    /// Handles double-click on a node (`W3 #7` -> `W4`): if it owns a `LevelId`, requests opening
+    /// `Level Studio` directly on that `LevelId` without inventing fake map content.
     pub fn action_double_click_node(&mut self, world: &WorldDocument, node_id: &NodeId) {
         if let Some(node) = world.nodes.get(node_id) {
             if let Some(level_id) = &node.level_id {
-                self.pending_level_studio_notice = Some(format!(
-                    "Level Studio pendiente (Fase W4): el nivel '{}' del nodo '{}' esta listo sin crear contenido falso.",
+                self.pending_level_studio_notice = None;
+                self.requested_open_level = Some(level_id.clone());
+                self.last_info_banner = Some(format!(
+                    "Abriendo nivel '{}' ('{}') en Level Studio.",
                     level_id, node.display_name
                 ));
             } else {

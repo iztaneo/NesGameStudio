@@ -1,10 +1,10 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use crate::levels::{LevelDefinition, SpawnPoint};
+use crate::levels::{LevelDefinition, LevelGraphicTile, SpawnPoint};
 use crate::world::ids::{
-    BindingId, FlagId, GameplayProfileId, HandlerId, LevelId, NodeId, ObjectId, PortId, ProjectId,
-    ScriptId, SpawnId, StableIdAllocator, TransitionId,
+    BindingId, FlagId, GameplayProfileId, GraphicAssetId, HandlerId, LevelId, NodeId, ObjectId,
+    PortId, ProjectId, ScriptId, SpawnId, StableIdAllocator, TransitionId,
 };
 
 pub const WORLD_SCHEMA_VERSION: u32 = 1;
@@ -308,6 +308,8 @@ pub struct WorldDocument {
     pub nodes: BTreeMap<NodeId, WorldNode>,
     pub transitions: BTreeMap<TransitionId, WorldTransition>,
     pub profiles: BTreeMap<GameplayProfileId, GameplayProfile>,
+    #[serde(default)]
+    pub graphic_tiles: BTreeMap<GraphicAssetId, LevelGraphicTile>,
     pub levels: BTreeMap<LevelId, LevelDefinition>,
     pub scripts: BTreeMap<ScriptId, ScriptDocumentRef>,
     pub bindings: BTreeMap<BindingId, ScriptBinding>,
@@ -361,6 +363,7 @@ impl WorldDocument {
             nodes,
             transitions: BTreeMap::new(),
             profiles,
+            graphic_tiles: BTreeMap::new(),
             levels: BTreeMap::new(),
             scripts: BTreeMap::new(),
             bindings: BTreeMap::new(),

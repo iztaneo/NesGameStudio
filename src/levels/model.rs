@@ -51,6 +51,46 @@ pub struct TilesetRef {
     pub tile_assets: Vec<GraphicAssetId>,
 }
 
+/// Shared graphic tile definition referenced by `GraphicAssetId` (`T22`, `T23`, `W4 #7`).
+/// Stored once in `WorldDocument.graphic_tiles`; `MapCell` holds only the ID reference, never a copy.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LevelGraphicTile {
+    pub id: GraphicAssetId,
+    pub display_name: String,
+    /// 8x8 2bpp pattern (16 bytes) for classic/standard tile rendering.
+    pub pixels_2bpp: [u8; 16],
+    pub palette_index: u8,
+    /// Optional HD RGBA override (`Extended` capability; triggers target warning on 8-bit targets `W4 #7`).
+    #[serde(default)]
+    pub is_hd_extended: bool,
+    #[serde(default)]
+    pub hd_width: u16,
+    #[serde(default)]
+    pub hd_height: u16,
+    #[serde(default)]
+    pub hd_rgba: Vec<u32>,
+}
+
+impl LevelGraphicTile {
+    pub fn new_2bpp(
+        id: impl Into<GraphicAssetId>,
+        display_name: impl Into<String>,
+        pixels_2bpp: [u8; 16],
+        palette_index: u8,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            display_name: display_name.into(),
+            pixels_2bpp,
+            palette_index,
+            is_hd_extended: false,
+            hd_width: 8,
+            hd_height: 8,
+            hd_rgba: Vec::new(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TileSubRef {
     pub asset_id: GraphicAssetId,

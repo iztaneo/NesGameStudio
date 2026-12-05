@@ -87,16 +87,13 @@ fn t17_world_studio_create_copy_move_nodes_and_headless_ui_pass() {
     assert_eq!(proj.world.transitions[&tr_id].to_node, copied_room);
     validate_world_document(&proj.world).expect("edited WorldGraph must validate");
 
-    // Double-clicking a node with `LevelId` must report Level Studio pending (W4) without inventing levels.
+    // Double-clicking a node with `LevelId` opens Level Studio (`W4`) on that exact `LevelId` without inventing levels.
     let levels_count_before = proj.world.levels.len();
     studio.action_double_click_node(&proj.world, &lv_entry);
-    let notice = studio
-        .pending_level_studio_notice
-        .clone()
-        .expect("double-click notice must be populated");
-    assert!(
-        notice.contains("Level Studio pendiente") && notice.contains(lv_id.as_str()),
-        "unexpected notice: {notice}"
+    assert_eq!(
+        studio.requested_open_level,
+        Some(lv_id),
+        "double-clicking node with LevelId must request opening Level Studio"
     );
     assert_eq!(proj.world.levels.len(), levels_count_before);
 

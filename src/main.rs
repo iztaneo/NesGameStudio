@@ -15,6 +15,7 @@ mod workspace;
 use eframe::egui::{self, Color32, RichText};
 use editors::audio::AudioEditorState;
 use editors::graphics::GraphicsEditorState;
+use editors::level_actions::LevelEditorState;
 use editors::world_actions::WorldEditorState;
 use project::NgsProject;
 use runtime::jukebox_apu::JukeboxEngine;
@@ -26,6 +27,7 @@ const WINDOW_TITLE: &str = "NesGameStudio — IDE Visual de Remasterización HD,
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum ActiveTab {
     WorldStudio,
+    LevelStudio,
     GraphicsGallery,
     AudioJukebox,
     SubroutinesInspector,
@@ -35,6 +37,7 @@ struct NesGameStudioApp {
     project: NgsProject,
     active_tab: ActiveTab,
     world_editor: WorldEditorState,
+    level_editor: LevelEditorState,
     graphics_editor: GraphicsEditorState,
     audio_editor: AudioEditorState,
     jukebox: JukeboxEngine,
@@ -59,6 +62,7 @@ impl Default for NesGameStudioApp {
             project: NgsProject::default(),
             active_tab: ActiveTab::GraphicsGallery,
             world_editor: WorldEditorState::default(),
+            level_editor: LevelEditorState::default(),
             graphics_editor: GraphicsEditorState::default(),
             audio_editor: AudioEditorState::default(),
             jukebox: JukeboxEngine::new(),
@@ -292,6 +296,16 @@ impl eframe::App for NesGameStudioApp {
                     if ui
                         .radio_value(
                             &mut self.active_tab,
+                            ActiveTab::LevelStudio,
+                            "Level Studio (Tilemaps mayores a 256x240, capas y colisiones)",
+                        )
+                        .clicked()
+                    {
+                        ui.close_menu();
+                    }
+                    if ui
+                        .radio_value(
+                            &mut self.active_tab,
                             ActiveTab::GraphicsGallery,
                             "🎨 Gráficos (personajes, escenarios y colores)",
                         )
@@ -359,6 +373,7 @@ impl eframe::App for NesGameStudioApp {
                 // Pestañas directas de navegación entre Estudios (sin reemplazar menús previos)
                 ui.separator();
                 ui.selectable_value(&mut self.active_tab, ActiveTab::WorldStudio, "World Studio");
+                ui.selectable_value(&mut self.active_tab, ActiveTab::LevelStudio, "Level Studio");
                 ui.selectable_value(&mut self.active_tab, ActiveTab::GraphicsGallery, "Asset Studio (G7)");
                 ui.selectable_value(&mut self.active_tab, ActiveTab::AudioJukebox, "Rockola");
                 ui.selectable_value(&mut self.active_tab, ActiveTab::SubroutinesInspector, "Codigo");
@@ -426,6 +441,9 @@ impl eframe::App for NesGameStudioApp {
             ActiveTab::WorldStudio => {
                 self.world_editor.ui(ctx, ui, &mut self.project);
             }
+            ActiveTab::LevelStudio => {
+                self.level_editor.ui(ctx, ui, &mut self.project);
+            }
             ActiveTab::GraphicsGallery => {
                 self.graphics_editor.ui(ctx, ui, &mut self.project);
             }
@@ -436,6 +454,20 @@ impl eframe::App for NesGameStudioApp {
                 self.render_subroutines_tab(ui);
             }
         });
+
+        // Navegación contextual World Studio <-> Level Studio <-> Asset Studio (`W3` / `W4`)
+        if let Some(lv_id) = self.world_editor.requested_open_level.take() {
+            self.level_editor.open_level(&self.project.world, lv_id);
+            self.active_tab = ActiveTab::LevelStudio;
+        }
+        if self.level_editor.request_switch_to_world_studio {
+            self.level_editor.request_switch_to_world_studio = false;
+            self.active_tab = ActiveTab::WorldStudio;
+        }
+        if self.level_editor.request_switch_to_asset_studio {
+            self.level_editor.request_switch_to_asset_studio = false;
+            self.active_tab = ActiveTab::GraphicsGallery;
+        }
     }
 }
 

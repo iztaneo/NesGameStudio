@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::levels::{
-    LayerDefinition, LayerKind, LevelBounds, LevelDefinition, LevelTopology, SpawnPoint,
+    CellCollisionKind, CellGraphicRef, LayerDefinition, LayerKind, LevelBounds, LevelDefinition,
+    LevelGraphicTile, LevelTopology, MapCell, MetatileDefinition, SpawnPoint, TileSubRef,
 };
 use crate::project::NgsProject;
 use crate::workspace::{create_workspace_for_new_game, save_workspace, WorkspaceTemplate};
@@ -11,7 +12,8 @@ use crate::world::commands::{
     register_script, set_node_gameplay_override,
 };
 use crate::world::ids::{
-    FlagId, GameplayProfileId, HandlerId, LevelId, NodeId, PortId, ScriptId, SpawnId, TransitionId,
+    FlagId, GameplayProfileId, GraphicAssetId, HandlerId, LevelId, MetatileId, NodeId, PortId,
+    ScriptId, SpawnId, TransitionId,
 };
 use crate::world::model::{
     ActivationKind, FlagDefinition, NodeKind, NodeVisualPos, ScriptDocumentRef, ScriptEvent,
@@ -70,7 +72,19 @@ pub fn create_and_load_hybrid_demo_workspace(
     set_node_gameplay_override(&mut doc, &mg_star, Some(GameplayProfileId::new("gp_auto_shooter")))
         .map_err(|e| format!("{e:?}"))?;
 
-    // 2. Register LevelDefinitions (> 256x240 scrolling + top-down + room + shooter)
+    // 2. Shared graphic tiles & LevelDefinitions (> 256x240 scrolling + top-down + room + shooter)
+    for (tid, tname, bytes, pal) in [
+        ("ga_grass", "Grass Top", [0xFF, 0xFF, 0x55, 0xAA, 0x00, 0x00, 0x00, 0x00, 0xFF, 0x00, 0xFF, 0x55, 0x3C, 0x3C, 0x18, 0x00], 0u8),
+        ("ga_brick", "Ruins Brick", [0xFF, 0x81, 0x81, 0xFF, 0xFF, 0x18, 0x18, 0xFF, 0x00, 0x7E, 0x7E, 0x00, 0x00, 0xE7, 0xE7, 0x00], 1),
+        ("ga_water", "Stream Water", [0x00, 0x66, 0x99, 0x00, 0x00, 0x99, 0x66, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF], 2),
+        ("ga_plaza", "Village Cobble", [0x7E, 0x81, 0xA5, 0x81, 0x81, 0xA5, 0x81, 0x7E, 0x00, 0x7E, 0x5A, 0x7E, 0x7E, 0x5A, 0x7E, 0x00], 3),
+    ] {
+        doc.graphic_tiles.insert(
+            GraphicAssetId::new(tid),
+            LevelGraphicTile::new_2bpp(tid, tname, bytes, pal),
+        );
+    }
+
     for (lv_id, name, topo, gp, w_cells, h_cells, spawns) in [
         (
             "LV_FOREST",
@@ -130,6 +144,76 @@ pub fn create_and_load_hybrid_demo_workspace(
             );
         }
         register_level(&mut doc, lv).map_err(|e| format!("{e:?}"))?;
+    }
+
+    // Populate starter map geometry in LV_FOREST (1024px wide) and LV_VILLAGE so Level Studio opens with painted terrain
+    if let Some(forest) = doc.levels.get_mut(&LevelId::new("LV_FOREST")) {
+        forest.metatiles.insert(
+            MetatileId::new("mt_ruin_arch"),
+            MetatileDefinition {
+                id: MetatileId::new("mt_ruin_arch"),
+                display_name: "Ruin Arch 2x2".to_string(),
+                grid_width: 2,
+                grid_height: 2,
+                sub_tiles: vec![
+                    TileSubRef { asset_id: GraphicAssetId::new("ga_brick"), flip_h: false, flip_v: false, palette_slot: 1 },
+                    TileSubRef { asset_id: GraphicAssetId::new("ga_plaza"), flip_h: true,  flip_v: false, palette_slot: 3 },
+                    TileSubRef { asset_id: GraphicAssetId::new("ga_grass"), flip_h: false, flip_v: false, palette_slot: 0 },
+                    TileSubRef { asset_id: GraphicAssetId::new("ga_brick"), flip_h: false, flip_v: true,  palette_slot: 1 },
+                ],
+                default_collision: CellCollisionKind::Solid,
+            },
+        );
+        for x in 0..64u32 {
+            let cell = if (20..24).contains(&x) {
+                MapCell {
+                    graphic: CellGraphicRef::Tile(GraphicAssetId::new("ga_water")),
+                    collision: CellCollisionKind::Water,
+                }
+            } else {
+                MapCell {
+                    graphic: CellGraphicRef::Tile(GraphicAssetId::new("ga_grass")),
+                    collision: CellCollisionKind::Solid,
+                }
+            };
+            forest.layers[0].cells.insert((x, 24), cell);
+        }
+        for x in 8..16u32 {
+            forest.layers[0].cells.insert(
+                (x, 18),
+                MapCell {
+                    graphic: CellGraphicRef::Tile(GraphicAssetId::new("ga_brick")),
+                    collision: CellCollisionKind::OneWayUp,
+                },
+            );
+        }
+    }
+    if let Some(village) = doc.levels.get_mut(&LevelId::new("LV_VILLAGE")) {
+        for x in 0..32u32 {
+            village.layers[0].cells.insert(
+                (x, 0),
+                MapCell {
+                    graphic: CellGraphicRef::Tile(GraphicAssetId::new("ga_brick")),
+                    collision: CellCollisionKind::Solid,
+                },
+            );
+            village.layers[0].cells.insert(
+                (x, 31),
+                MapCell {
+                    graphic: CellGraphicRef::Tile(GraphicAssetId::new("ga_brick")),
+                    collision: CellCollisionKind::Solid,
+                },
+            );
+        }
+        for x in 4..28u32 {
+            village.layers[0].cells.insert(
+                (x, 15),
+                MapCell {
+                    graphic: CellGraphicRef::Tile(GraphicAssetId::new("ga_plaza")),
+                    collision: CellCollisionKind::Empty,
+                },
+            );
+        }
     }
 
     attach_level(&mut doc, &nd_forest, LevelId::new("LV_FOREST")).map_err(|e| format!("{e:?}"))?;
