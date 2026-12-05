@@ -858,7 +858,7 @@ flowchart LR
 
 > [!NOTE]
 > **Procedencia**: el plan *NesGameStudio 4.0* fue recibido el **2026-11-08** y se conserva **íntegro y sin editar** en [`docs/historico/PLAN_NGS_4_0_WORLDGRAPH_NGSCRIPT_EN.md`](docs/historico/PLAN_NGS_4_0_WORLDGRAPH_NGSCRIPT_EN.md) (histórico). Esta sección §9 es la **conciliación operativa**: contrasta ese plan con el código real y con las §1–§8 de este documento, resuelve conflictos y fija la nueva prioridad.
-> **Esta conciliación es solo documentación.** Ninguna fase W0–W10 está implementada, compilada ni probada. W0 sigue pendiente (aún no existen `docs/worldgraph-architecture.md` ni `docs/ngscript-language.md`).
+> **Contratos normativos W0**: [`docs/worldgraph-architecture.md`](docs/worldgraph-architecture.md) (arquitectura `WorldGraph`, jerarquía vs navegación, estados de evidencia y protección de baseline) y [`docs/ngscript-language.md`](docs/ngscript-language.md) (**NGScript 1.0 — ENGLISH ONLY**, gramática y stdlib MVP). Las fases `W1`–`W10` siguen marcadas como `PROPOSED` hasta superar cada gate.
 
 ### 9.1. Regla de precedencia
 
@@ -893,7 +893,7 @@ El baseline que cita el 4.0 **coincide** con el HEAD real (`master == origin/mas
 | **C5** | **Capturas ≠ niveles** | `CapturedScene` es evidencia; no ordenar "nivel 1/2" por captura. | G7 llama a su bot "Auto-Descubridor de Escenas **y Niveles**" y el importador nombra capturas con etiquetas tipo *Demo / Nivel 1* (a confirmar por símbolo en W8). | Reetiquetar a **"Capturas / Evidencia"** con título neutral y procedencia (**W8**). G7 y sus tests (`test_auto_discover_scenes_without_playing`) se mantienen; el nº de capturas **nunca** equivale al nº de niveles. |
 | **C6** | **Tarjetas y regiones G7 como fuente de mapa** | `extract_all_loaded_vram_sprite_cards` y `resolve_screen_region_to_entity` solo sugieren. | Correcto: agrupan 4 tiles consecutivos / comparan por RGB. | Se mantienen como **sugerencias gráficas**; prohibido usarlas como `MetatileDefinition` o `MapCell` confirmados (**W4**). |
 | **C7** | **Tamaño de archivos** | Módulos nuevos y adaptadores acotados. | `project.rs` = 1 545 líneas, `workspace.rs` = 1 087 (contra la meta de ~200 líneas/archivo de §7.3). | Todo lo nuevo en **módulos pequeños** (`src/world/`, `src/levels/`, `src/ngscript/`…). En `project.rs` solo se añade el campo que referencia el `WorldDocument`. |
-| **C8** | **Base de pruebas** | Los `Txx` son criterios por implementar. | Hay **12** `#[test]` (8 en `project.rs`, 4 en `runtime/jukebox_apu.rs`). El estado verde de los 4 de audio no se re-ejecutó en esta conciliación. | W0 registra la línea base ejecutando `cargo test`; los `T01–T70` se implementan junto a cada módulo nuevo. |
+| **C8** | **Base de pruebas** | Los `Txx` son criterios por implementar. | Hay **12** `#[test]` preexistentes (8 en `project.rs`, 4 en `runtime/jukebox_apu.rs`); **12/12 verificados en verde** en `W0` (`cargo test`). | `W0` suma prueba documental `tests/w0_contracts.rs` (no sustituye `T31–T44` de `W6`); `T01–T70` se implementan junto a cada módulo. |
 | **C9** | **NesEmuRust fuera de alcance** | Prohibido abrir/editar/proponer cambios. | `Cargo.toml` depende por `path = "../NesEmuRust"`; §4.4 (*`retro/ngs_nes_adapter.c`*) y Fase 2 asumen integración. | Esas piezas quedan **bloqueadas/diferidas**. W8 usa solo lo que NesGameStudio ya invoca (RGB/OAM/savestate); si falta nametable/scroll → precisión reducida documentada. |
 | **C10** | **Solapamiento con Fases 4 y 5** | W4–W7 | Fase 4 (colisiones + transpilador) y Fase 5 (editor de niveles) **ya describen** parte de W4–W7. | Se **absorben** (ver §9.6); no se duplica trabajo. |
 | **C11** | **Ejemplos NGScript en español** | Actualizar a EN en W0/W6. | §3 Módulo 5 contenía el ejemplo `JefeAlien` en español. | ✅ **Ya reemplazado** en este documento (solo texto; sin parser). Los bloques `efecto_particulas` / `shader_2d` quedan como *capacidad posterior `unsupported`*. |
@@ -908,7 +908,7 @@ Estado de todas: ⏳ **Pendiente** (nada implementado). Cada fase = PR(s) peque�
 
 | Orden | Fase | Prioridad | Entrega | Gate (IDs de prueba) | Absorbe del plan original |
 | :---: | :--- | :---: | :--- | :--- | :--- |
-| 0 | **W0** Baseline, contrato de idioma y arquitectura | 🔴 | `docs/worldgraph-architecture.md`, `docs/ngscript-language.md`, línea base de tests/HEAD | Doc coherente + repo intacto | Decisiones de §9.2 |
+| 0 | **W0** Baseline, contrato de idioma y arquitectura | 🔴 | ✅ [`docs/worldgraph-architecture.md`](docs/worldgraph-architecture.md), [`docs/ngscript-language.md`](docs/ngscript-language.md), `tests/w0_contracts.rs`, baseline `12/12` | ✅ Doc coherente + repo intacto | Decisiones de §9.2 |
 | 1 | **W1** `WorldGraph`/`LevelMap` y validadores puros | 🔴 | `src/world/*`, `src/levels/*` (modelo, IDs estables, comandos, validación) | T01–T10 | — |
 | 2 | **W2** Persistencia versionada y migración | 🔴 | `world/`, `levels/`, `scripts/` por ID; escritura segura; carga de workspaces antiguos | T11–T16 | Corrige C4 (escritura ignorada) |
 | 3 | **W3** World Studio (grafo editable) | 🟠 | Pestaña nueva con jerarquía + canvas | T17–T20 | — |
@@ -936,14 +936,14 @@ Estado de todas: ⏳ **Pendiente** (nada implementado). Cada fase = PR(s) peque�
 | **9** Postproceso, rewind, netplay, logros | 🔵 Posterior | Sin cambios. |
 | **10** Multiplataforma y empaquetado | 🔵 Posterior | Sin cambios; la exportación a ROM NES nueva (6502) sigue **separada y condicionada**. |
 
-### 9.7. Decisiones (D1 y D3 resueltas el 2026-11-08; D2 y D4 abiertas)
+### 9.7. Decisiones (D1–D4 resueltas)
 
 | ID | Decisión | Recomendación | Cuándo se necesita |
 | :---: | :--- | :--- | :---: |
 | **D1** ✅ **RESUELTA: `serde` + `serde_json`** | Persistencia de `world/`/`levels/`: agregar `serde` + `serde_json` (requiere red para `Cargo.lock`) **o** extender el JSON manual actual. | `serde`/`serde_json` en **solo NesGameStudio**; el cargador manual de proyectos antiguos se conserva intacto. | Inicio de **W2** (W1 no necesita serialización). |
-| **D2** | Compilador C para W7: identificar cuál usa ya `compile_and_run_modified_c`; si no hay ninguno, W7 se reporta **`NOT RUN`**. | Inspeccionarlo en W0, sin asumirlo. | **W0** / W7 |
-| **D3** ✅ **RESUELTA: commits directos en `master`** (un solo desarrollador agéntico) | Flujo Git: rama por PR (`feature/ngs-4-0-wN`) vs. `master` directa. El 4.0 pide rama separada. | Rama por fase y *merge* al pasar el gate. | Antes de **W0** |
-| **D4** ⏸ **EN ESPERA** | Alcance de la primera entrega de código. | **Solo W0 + W1** (como indica el 4.0 §12). **El usuario pidió NO arrancar implementación todavía**: primero se revisa el plan. | Antes de **W0** |
+| **D2** ✅ **AUDITADA EN W0** | Compilador C para W7: `src/codegen.rs` invoca `vcvars64.bat` (`cl.exe`) o `gcc`. En el host existe `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat`. | En `W7`, `NewGameCodegen` debe incluir `Program Files (x86)` BuildTools además de `Program Files` y `PATH`; si falta en otro entorno, reportar `NOT RUN`. | **W7** |
+| **D3** ✅ **RESUELTA: commits directos en `master`** (un solo desarrollador agéntico) | Flujo Git: rama por PR (`feature/ngs-4-0-wN`) vs. `master` directa. El 4.0 pide rama separada. | Commits atómicos secuenciales por fase en `master` tras pasar cada gate. | Todas las fases |
+| **D4** ✅ **AUTORIZADA (`W0` + `W1`)** | Alcance de la primera entrega de código. | Ejecutar estrictamente **W0 y W1** y detenerse tras su gate. | **W0–W1** |
 
 ### 9.8. Registro de trazabilidad 4.0
 
@@ -953,4 +953,5 @@ Estado de todas: ⏳ **Pendiente** (nada implementado). Cada fase = PR(s) peque�
 | 2026-11-08 | Contraste contra HEAD `e63523e` (símbolos, `Cargo.toml`, tests, `workspace.rs`) y conciliación en §9 | ✅ Documentado |
 | 2026-11-08 | Ejemplo NGScript español de §3 Módulo 5 sustituido por inglés | ✅ Solo texto |
 | 2026-11-08 | Decisiones del usuario: D1 = serde/serde_json; D3 = commits directos en master; implementación **en pausa** hasta aprobar el plan | ✅ Registrado |
-| — | W0 … W10 | ⏳ Pendiente (ninguna implementada) |
+| 2026-12-04 | **W0 completado**: contratos `docs/worldgraph-architecture.md` y `docs/ngscript-language.md`, auditoría D2 (`vcvars64.bat` x86 BuildTools), baseline `12/12` tests + `w0_contracts` en verde | ✅ Gate W0 PASS |
+| — | W1 … W10 | ⏳ Pendiente (`W1` en curso; `W2–W10` no iniciadas) |
