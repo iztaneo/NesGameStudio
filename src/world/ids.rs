@@ -1,10 +1,12 @@
+use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// Macro for strongly-typed, persistent, rename-safe identifiers (`StableId`).
 /// Never uses `Vec` indices, display labels, screen titles, or bitmap hashes as identity.
 macro_rules! define_stable_id {
     ($name:ident, $prefix_doc:expr) => {
-        #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        #[serde(transparent)]
         pub struct $name(pub String);
 
         impl $name {
@@ -66,7 +68,7 @@ define_stable_id!(FlagId, "FLG_");
 define_stable_id!(GameplayProfileId, "GP_");
 
 /// Monotonic generator for collision-free `StableId` values within a `WorldDocument`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StableIdAllocator {
     next_seq: u64,
 }

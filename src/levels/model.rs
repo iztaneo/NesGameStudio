@@ -1,3 +1,4 @@
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::BTreeMap;
 
 use crate::world::ids::{
@@ -6,7 +7,7 @@ use crate::world::ids::{
 };
 use crate::world::model::ScriptBinding;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LevelTopology {
     ContinuousMap,
     RoomGrid,
@@ -16,7 +17,7 @@ pub enum LevelTopology {
 
 /// Dimensions of a `LevelDefinition` in logical cells and pixel tile size.
 /// Not constrained to a single 256x240 NES viewport (`T21`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LevelBounds {
     pub width_cells: u32,
     pub height_cells: u32,
@@ -43,14 +44,14 @@ impl LevelBounds {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TilesetRef {
     pub id: TilesetId,
     pub display_name: String,
     pub tile_assets: Vec<GraphicAssetId>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TileSubRef {
     pub asset_id: GraphicAssetId,
     pub flip_h: bool,
@@ -59,7 +60,7 @@ pub struct TileSubRef {
 }
 
 /// Explicit metatile composition. Tiles do NOT need to be contiguous in VRAM/CHR (`T25`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MetatileDefinition {
     pub id: MetatileId,
     pub display_name: String,
@@ -69,7 +70,7 @@ pub struct MetatileDefinition {
     pub default_collision: CellCollisionKind,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CellCollisionKind {
     Empty,
     Solid,
@@ -80,7 +81,7 @@ pub enum CellCollisionKind {
     TriggerOnly,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CellGraphicRef {
     Empty,
     Tile(GraphicAssetId),
@@ -89,13 +90,13 @@ pub enum CellGraphicRef {
 
 /// Reference stored at `(x, y)` inside a `LayerDefinition`.
 /// Never copies raw bitmap bytes; painting a cell changes only that cell instance (`T22`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MapCell {
     pub graphic: CellGraphicRef,
     pub collision: CellCollisionKind,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LayerKind {
     Background,
     Collision,
@@ -104,7 +105,7 @@ pub enum LayerKind {
     Gameplay,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LayerDefinition {
     pub id: LayerId,
     pub display_name: String,
@@ -114,7 +115,49 @@ pub struct LayerDefinition {
     pub parallax_y: f32,
     pub visible: bool,
     /// Sparse cell storage indexed by `(cell_x, cell_y)` to avoid allocating huge empty matrices.
+    #[serde(with = "sparse_cells_serde")]
     pub cells: BTreeMap<(u32, u32), MapCell>,
+}
+
+mod sparse_cells_serde {
+    use super::*;
+
+    #[derive(Serialize, Deserialize)]
+    struct CellEntry {
+        x: u32,
+        y: u32,
+        cell: MapCell,
+    }
+
+    pub fn serialize<S>(
+        cells: &BTreeMap<(u32, u32), MapCell>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let entries: Vec<CellEntry> = cells
+            .iter()
+            .map(|(&(x, y), cell)| CellEntry {
+                x,
+                y,
+                cell: cell.clone(),
+            })
+            .collect();
+        entries.serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<BTreeMap<(u32, u32), MapCell>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let entries = Vec::<CellEntry>::deserialize(deserializer)?;
+        let mut map = BTreeMap::new();
+        for entry in entries {
+            map.insert((entry.x, entry.y), entry.cell);
+        }
+        Ok(map)
+    }
 }
 
 impl LayerDefinition {
@@ -132,7 +175,7 @@ impl LayerDefinition {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SpawnPoint {
     pub id: SpawnId,
     pub display_name: String,
@@ -140,7 +183,7 @@ pub struct SpawnPoint {
     pub y_px: f32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Transform2D {
     pub x: f32,
     pub y: f32,
@@ -160,7 +203,7 @@ impl Default for Transform2D {
 }
 
 /// Generic, game-agnostic component vocabulary (`W1` / `W5`).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ComponentData {
     Renderer {
         asset: GraphicAssetId,
@@ -204,7 +247,7 @@ pub enum ComponentData {
     },
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PlacedObject {
     pub id: ObjectId,
     pub display_name: String,
@@ -215,7 +258,7 @@ pub struct PlacedObject {
     pub script_bindings: Vec<ScriptBinding>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LevelDefinition {
     pub id: LevelId,
     pub display_name: String,

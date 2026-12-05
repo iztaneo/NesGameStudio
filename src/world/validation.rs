@@ -63,6 +63,10 @@ pub enum ValidationErrorKind {
         handler_id: HandlerId,
         reason: &'static str,
     },
+    UnsafeScriptPath {
+        script_id: ScriptId,
+        rel_path: String,
+    },
     LevelBoundsInvalid {
         level_id: LevelId,
         reason: &'static str,
@@ -180,6 +184,18 @@ fn validate_profiles_and_scripts(doc: &WorldDocument, diags: &mut Vec<Validation
                     raw_id: script.id.0.clone(),
                 },
                 format!("Invalid script ID '{}'", script.id),
+            ));
+        }
+        if let Err(reason) = validate_safe_script_rel_path(&script.rel_path) {
+            diags.push(ValidationDiagnostic::new(
+                ValidationErrorKind::UnsafeScriptPath {
+                    script_id: script.id.clone(),
+                    rel_path: script.rel_path.clone(),
+                },
+                format!(
+                    "Unsafe script path '{}' for '{}': {}",
+                    script.rel_path, script.id, reason
+                ),
             ));
         }
         for (h_key, handler) in &script.handlers {
@@ -739,4 +755,35 @@ fn validate_single_binding(
             ),
         ));
     }
+}
+
+
+/// Validates that a script path is strictly workspace-relative inside `scripts/` and ends with `.ngscript`,
+/// rejecting `..` traversal, absolute paths, drive prefixes, backslashes, or null bytes (`T14`).
+pub fn validate_safe_script_rel_path(rel_path: &str) -> Result<(), &'static str> {
+    let trimmed = rel_path.trim();
+    if trimmed.is_empty() || trimmed != rel_path {
+        return Err("path must not be empty or contain leading/trailing whitespace");
+    }
+    if trimmed.contains('\0') || trimmed.contains('\\') || trimmed.contains(':') {
+        return Err("path must use forward slashes without drive prefixes or null bytes");
+    }
+    if trimmed.starts_with('/') {
+        return Err("absolute paths are forbidden");
+    }
+
+    let parts: Vec<&str> = trimmed.split('/').collect();
+    if parts.len() < 2 || parts[0] != "scripts" {
+        return Err("script path must reside under 'scripts/' inside the workspace");
+    }
+    for segment in &parts {
+        if segment.is_empty() || *segment == "." || *segment == ".." {
+            return Err("parent/current directory traversal ('..' or '.') is forbidden");
+        }
+    }
+    let file_name = *parts.last().unwrap_or(&"");
+    if !file_name.ends_with(".ngscript") || file_name.len() <= ".ngscript".len() {
+        return Err("script file must have '.ngscript' extension");
+    }
+    Ok(())
 }

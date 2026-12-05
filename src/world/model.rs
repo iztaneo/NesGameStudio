@@ -1,3 +1,4 @@
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use crate::levels::{LevelDefinition, SpawnPoint};
@@ -8,7 +9,7 @@ use crate::world::ids::{
 
 pub const WORLD_SCHEMA_VERSION: u32 = 1;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NodeKind {
     Root,
     World,
@@ -20,7 +21,7 @@ pub enum NodeKind {
     Cutscene,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ProvenanceKind {
     Authored,
     Observed,
@@ -29,7 +30,7 @@ pub enum ProvenanceKind {
     Unknown,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SourceEvidence {
     pub kind: ProvenanceKind,
     pub scene_indices: Vec<usize>,
@@ -57,7 +58,7 @@ impl SourceEvidence {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CameraMode {
     SideScroll,
     TopDown,
@@ -66,7 +67,7 @@ pub enum CameraMode {
     Custom,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ControlAxes {
     HorizontalWithJump,
     FourWayTopDown,
@@ -75,7 +76,7 @@ pub enum ControlAxes {
     MenuOrCutscene,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum PhysicsModel {
     PlatformerGravity { gravity: f32, friction: f32 },
     TopDownPlanar { friction: f32 },
@@ -84,7 +85,7 @@ pub enum PhysicsModel {
 }
 
 /// Composable gameplay systems (`T08`, `T09`) — never tied to a commercial ROM title.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GameplayProfile {
     pub id: GameplayProfileId,
     pub display_name: String,
@@ -158,13 +159,13 @@ impl GameplayProfile {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PortDefinition {
     pub id: PortId,
     pub display_name: String,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorldNode {
     pub id: NodeId,
     /// Containment parent only (`None` exclusively for `root_node`); cycles are illegal (`T03`).
@@ -180,7 +181,7 @@ pub struct WorldNode {
     pub source: SourceEvidence,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ActivationKind {
     Touch,
     Interact,
@@ -188,7 +189,7 @@ pub enum ActivationKind {
     ScriptTriggered,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TransitionGuard {
     Always,
     ScriptHandler {
@@ -197,7 +198,7 @@ pub enum TransitionGuard {
     },
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorldTransition {
     pub id: TransitionId,
     pub from_node: NodeId,
@@ -209,7 +210,7 @@ pub struct WorldTransition {
     pub source: SourceEvidence,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OwnerRef {
     Game,
     Node(NodeId),
@@ -218,7 +219,7 @@ pub enum OwnerRef {
     Transition(TransitionId),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ScriptEvent {
     OnSpawn,
     OnUpdate,
@@ -229,7 +230,7 @@ pub enum ScriptEvent {
     OnRequest,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ScriptValueType {
     Void,
     Bool,
@@ -238,21 +239,21 @@ pub enum ScriptValueType {
     String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScriptHandlerSig {
     pub id: HandlerId,
     pub event: ScriptEvent,
     pub return_type: ScriptValueType,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScriptDocumentRef {
     pub id: ScriptId,
     pub rel_path: String,
     pub handlers: BTreeMap<HandlerId, ScriptHandlerSig>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScriptBinding {
     pub id: BindingId,
     pub owner: OwnerRef,
@@ -261,21 +262,21 @@ pub struct ScriptBinding {
     pub handler: HandlerId,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FlagDefinition {
     pub id: FlagId,
     pub display_name: String,
     pub default_value: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NodeVisualPos {
     pub x: f32,
     pub y: f32,
 }
 
 /// Visual layout of nodes in World Studio (`W3`); never affects game semantics (`T18`).
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct WorldGraphLayout {
     pub node_positions: BTreeMap<NodeId, NodeVisualPos>,
     pub zoom: f32,
@@ -283,7 +284,7 @@ pub struct WorldGraphLayout {
     pub pan_y: f32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorldLimits {
     pub max_level_cells_per_axis: u32,
     pub max_total_populated_cells_per_layer: usize,
@@ -298,7 +299,7 @@ impl Default for WorldLimits {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorldDocument {
     pub schema_version: u32,
     pub project_id: ProjectId,

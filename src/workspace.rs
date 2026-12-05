@@ -6,8 +6,58 @@ use crate::parser;
 use crate::project::{
     AudioEventKey, AudioReplacement, AudioTrigger, CapturedScene, NgsProject,
 };
+use crate::world::model::WorldDocument;
+use crate::world::persistence::{
+    atomic_write_bytes, build_starter_new_game_world, load_world_from_workspace,
+    save_world_to_workspace,
+};
+use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct WorkspaceManifestDto {
+    ngs_workspace_version: String,
+    #[serde(default = "default_manifest_schema_version")]
+    schema_version: u32,
+    game_title: String,
+    #[serde(default = "default_template_str")]
+    workspace_template: String,
+    #[serde(default)]
+    base_source_rel_path: String,
+    #[serde(default)]
+    mapper_id: u8,
+    #[serde(default)]
+    mirroring_mode: u8,
+    #[serde(default)]
+    is_chr_ram: bool,
+    #[serde(default)]
+    widescreen_16_9: bool,
+    #[serde(default = "default_selected_palette")]
+    selected_palette: usize,
+    #[serde(default)]
+    active_scene_idx: usize,
+    #[serde(default)]
+    scenes_captured: usize,
+    #[serde(default)]
+    tile_patches_count: usize,
+    #[serde(default)]
+    extended_assets_count: usize,
+    #[serde(default)]
+    audio_triggers_count: usize,
+    #[serde(default)]
+    audio_replacements_count: usize,
+}
+
+fn default_manifest_schema_version() -> u32 {
+    1
+}
+fn default_template_str() -> String {
+    "existing_game".to_string()
+}
+fn default_selected_palette() -> usize {
+    1
+}
 
 /// Plantillas base para la creación de un Workspace de Juego Nuevo desde cero (Fase G0).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +130,8 @@ pub struct WorkspacePaths {
     pub root: PathBuf,
     pub manifest_file: PathBuf,
     pub base_dir: PathBuf,
+    pub world_dir: PathBuf,
+    pub levels_dir: PathBuf,
     pub src_dir: PathBuf,
     pub tile_patches_dir: PathBuf,
     pub sprites_hd_dir: PathBuf,
@@ -97,6 +149,8 @@ impl WorkspacePaths {
             root: root.to_path_buf(),
             manifest_file: root.join("project.ngs.json"),
             base_dir: root.join("base"),
+            world_dir: root.join("world"),
+            levels_dir: root.join("levels"),
             src_dir: root.join("src"),
             tile_patches_dir: root.join("assets").join("graphics").join("tile_patches"),
             sprites_hd_dir: root.join("assets").join("graphics").join("sprites_hd"),
@@ -113,6 +167,8 @@ impl WorkspacePaths {
         let dirs = [
             &self.root,
             &self.base_dir,
+            &self.world_dir,
+            &self.levels_dir,
             &self.src_dir,
             &self.tile_patches_dir,
             &self.sprites_hd_dir,
@@ -223,6 +279,8 @@ pub fn create_workspace_from_existing_game(
         file_name.to_string_lossy()
     ));
     project.c_file_path = Some(generated_c_path.clone());
+    // Imported ROM starts with a minimal root-only WorldDocument (scenes remain evidence, never invented levels).
+    project.world = WorldDocument::new_minimal(format!("prj_{}", slug), &project.game_title);
 
     // Generar el archivo .c en src/ dentro del workspace para que siempre esté listo para compilar
     if let Ok(written_c) = codegen::generate_modified_c_file(project) {
@@ -258,7 +316,7 @@ pub fn create_workspace_for_new_game(
     // Sintetizar una ROM base ejecutable a 60 FPS para la plantilla elegida
     let rom_bytes = synthesize_template_nes_rom(template);
     let base_rom_path = paths.base_dir.join(format!("{}.nes", slug));
-    fs::write(&base_rom_path, &rom_bytes).map_err(|e| {
+    atomic_write_bytes(&base_rom_path, &rom_bytes).map_err(|e| {
         format!(
             "No se pudo escribir la base del juego nuevo en '{}': {}",
             base_rom_path.display(),
@@ -271,6 +329,7 @@ pub fn create_workspace_for_new_game(
     project.workspace_dir = Some(paths.root.clone());
     project.workspace_template = Some(template.code().to_string());
     project.base_source_rel_path = Some(format!("base/{}.nes", slug));
+    project.world = build_starter_new_game_world(&clean_title, template);
 
     let generated_c_path = paths.src_dir.join(format!("{}.c", slug));
     project.c_file_path = Some(generated_c_path);
@@ -278,13 +337,16 @@ pub fn create_workspace_for_new_game(
         project.c_file_path = Some(written_c);
     }
 
-    // Crear un script inicial de ejemplo en scripts/
-    let starter_script = format!(
-        "// Script inicial de comportamiento para: {}\n// Plantilla: {}\n// Puedes editar los personajes y escenarios directamente desde el Explorador Gráfico Visual.\n",
-        clean_title,
-        template.label_es()
-    );
-    let _ = fs::write(paths.scripts_dir.join("main_behavior.ngscript"), starter_script);
+    // Write explicit English comment-only placeholder script (non-executable until W6 parser validates syntax).
+    let starter_script_path = paths.scripts_dir.join("main_behavior.ngscript");
+    if !starter_script_path.exists() {
+        let starter_script = format!(
+            "// PLACEHOLDER (NON-EXECUTABLE UNTIL W6 NGSCRIPT PARSER)\n// Project: {}\n// Preset profile: {}\n// NGScript 1.0 uses ENGLISH ONLY syntax (see docs/ngscript-language.md).\n",
+            clean_title,
+            template.code()
+        );
+        atomic_write_bytes(&starter_script_path, starter_script.as_bytes())?;
+    }
 
     save_workspace(project, &paths.root)?;
 
@@ -300,6 +362,10 @@ pub fn create_workspace_for_new_game(
 pub fn save_workspace(project: &NgsProject, workspace_root: &Path) -> Result<String, String> {
     let paths = WorkspacePaths::from_root(workspace_root);
     paths.ensure_directories()?;
+
+    // 0. Validar y guardar primero `world/` + `levels/` de forma atómica (`W2`).
+    //    Si hay una ruta de script insegura (`../../escape`) o un invariante roto, aborta antes de tocar otros archivos (`T14`).
+    save_world_to_workspace(&project.world, &paths.root)?;
 
     // 1. Guardar parches no destructivos de tiles (`assets/graphics/tile_patches/patches.tsv`)
     let mut patches_lines = Vec::new();
@@ -321,9 +387,9 @@ pub fn save_workspace(project: &NgsProject, workspace_root: &Path) -> Result<Str
             ));
         }
     }
-    fs::write(
-        paths.tile_patches_dir.join("patches.tsv"),
-        patches_lines.join("\n"),
+    atomic_write_bytes(
+        &paths.tile_patches_dir.join("patches.tsv"),
+        patches_lines.join("\n").as_bytes(),
     )
     .map_err(|e| format!("Error guardando parches de tiles: {}", e))?;
 
@@ -336,7 +402,8 @@ pub fn save_workspace(project: &NgsProject, workspace_root: &Path) -> Result<Str
         for &px in &asset.rgba_pixels {
             rgba_bytes.extend_from_slice(&px.to_le_bytes());
         }
-        let _ = fs::write(&raw_path, &rgba_bytes);
+        atomic_write_bytes(&raw_path, &rgba_bytes)
+            .map_err(|e| format!("Error guardando textura RGBA '{}': {}", raw_path.display(), e))?;
         let target_str = asset
             .target_graphic_id
             .as_ref()
@@ -354,9 +421,9 @@ pub fn save_workspace(project: &NgsProject, workspace_root: &Path) -> Result<Str
             src_str.replace('\t', " ")
         ));
     }
-    fs::write(
-        paths.creations_dir.join("extended_assets.tsv"),
-        ext_lines.join("\n"),
+    atomic_write_bytes(
+        &paths.creations_dir.join("extended_assets.tsv"),
+        ext_lines.join("\n").as_bytes(),
     )
     .map_err(|e| format!("Error guardando activos de memoria extendida: {}", e))?;
 
@@ -365,10 +432,11 @@ pub fn save_workspace(project: &NgsProject, workspace_root: &Path) -> Result<Str
     for (k, v) in &project.entity_custom_names {
         ent_lines.push(format!("{}\t{}", k.replace('\t', " "), v.replace('\t', " ")));
     }
-    let _ = fs::write(
-        paths.creations_dir.join("entity_names.tsv"),
-        ent_lines.join("\n"),
-    );
+    atomic_write_bytes(
+        &paths.creations_dir.join("entity_names.tsv"),
+        ent_lines.join("\n").as_bytes(),
+    )
+    .map_err(|e| format!("Error guardando nombres de entidades: {}", e))?;
 
     // 4. Guardar reemplazos de audio (`assets/audio/audio_replacements.tsv`)
     let mut audio_lines = Vec::new();
@@ -388,86 +456,57 @@ pub fn save_workspace(project: &NgsProject, workspace_root: &Path) -> Result<Str
             if rep.is_sfx_wav { "1" } else { "0" }
         ));
     }
-    let _ = fs::write(
-        paths.audio_bgm_dir.join("audio_replacements.tsv"),
-        audio_lines.join("\n"),
-    );
+    atomic_write_bytes(
+        &paths.audio_bgm_dir.join("audio_replacements.tsv"),
+        audio_lines.join("\n").as_bytes(),
+    )
+    .map_err(|e| format!("Error guardando reemplazos de audio: {}", e))?;
 
     // 5. Guardar escenas capturadas (`scenes/scene_XX.bin` + `scenes/index.tsv`)
     let mut scene_index = Vec::new();
     for (idx, sc) in project.scenes.iter().enumerate() {
         let bin_name = format!("scene_{:02}.bin", idx);
         let bin_path = paths.scenes_dir.join(&bin_name);
-        if let Ok(bytes) = serialize_captured_scene(sc) {
-            let _ = fs::write(&bin_path, bytes);
-            scene_index.push(format!("{}\t{}", bin_name, sc.title.replace('\t', " ")));
-        }
+        let bytes = serialize_captured_scene(sc)
+            .map_err(|e| format!("Error serializando escena #{}: {}", idx, e))?;
+        atomic_write_bytes(&bin_path, &bytes)
+            .map_err(|e| format!("Error guardando escena '{}': {}", bin_path.display(), e))?;
+        scene_index.push(format!("{}\t{}", bin_name, sc.title.replace('\t', " ")));
     }
-    let _ = fs::write(paths.scenes_dir.join("index.tsv"), scene_index.join("\n"));
+    atomic_write_bytes(
+        &paths.scenes_dir.join("index.tsv"),
+        scene_index.join("\n").as_bytes(),
+    )
+    .map_err(|e| format!("Error guardando índice de escenas: {}", e))?;
 
-    // 6. Escribir el manifiesto principal `project.ngs.json`
-    let base_rel = project
-        .base_source_rel_path
-        .clone()
-        .unwrap_or_else(|| "".to_string());
-    let tmpl = project
-        .workspace_template
-        .clone()
-        .unwrap_or_else(|| "existing_game".to_string());
-
-    let mut json_lines = Vec::new();
-    json_lines.push("{".to_string());
-    json_lines.push("  \"ngs_workspace_version\": \"2.2\",".to_string());
-    json_lines.push(format!(
-        "  \"game_title\": \"{}\",",
-        escape_json(&project.game_title)
-    ));
-    json_lines.push(format!(
-        "  \"workspace_template\": \"{}\",",
-        escape_json(&tmpl)
-    ));
-    json_lines.push(format!(
-        "  \"base_source_rel_path\": \"{}\",",
-        escape_json(&base_rel)
-    ));
-    json_lines.push(format!("  \"mapper_id\": {},", project.mapper_id));
-    json_lines.push(format!("  \"mirroring_mode\": {},", project.mirroring_mode));
-    json_lines.push(format!("  \"is_chr_ram\": {},", project.is_chr_ram));
-    json_lines.push(format!(
-        "  \"widescreen_16_9\": {},",
-        project.widescreen_16_9
-    ));
-    json_lines.push(format!(
-        "  \"selected_palette\": {},",
-        project.selected_palette
-    ));
-    json_lines.push(format!(
-        "  \"active_scene_idx\": {},",
-        project.active_scene_idx
-    ));
-    json_lines.push(format!("  \"scenes_captured\": {},", project.scenes.len()));
-    json_lines.push(format!(
-        "  \"tile_patches_count\": {},",
-        project.tile_patches.len()
-    ));
-    json_lines.push(format!(
-        "  \"extended_assets_count\": {},",
-        project.extended_assets.len()
-    ));
-    json_lines.push(format!(
-        "  \"audio_triggers_count\": {},",
-        project.audio_triggers.len()
-    ));
-    json_lines.push(format!(
-        "  \"audio_replacements_count\": {}",
-        project.audio_event_replacements.len()
-    ));
-    json_lines.push("}".to_string());
-
-    fs::write(&paths.manifest_file, json_lines.join("\n"))
+    // 6. Escribir el manifiesto principal `project.ngs.json` de forma atómica y tipada (`schema_version = 2`)
+    let manifest_dto = WorkspaceManifestDto {
+        ngs_workspace_version: "4.0".to_string(),
+        schema_version: 2,
+        game_title: project.game_title.clone(),
+        workspace_template: project
+            .workspace_template
+            .clone()
+            .unwrap_or_else(|| "existing_game".to_string()),
+        base_source_rel_path: project.base_source_rel_path.clone().unwrap_or_default(),
+        mapper_id: project.mapper_id,
+        mirroring_mode: project.mirroring_mode,
+        is_chr_ram: project.is_chr_ram,
+        widescreen_16_9: project.widescreen_16_9,
+        selected_palette: project.selected_palette,
+        active_scene_idx: project.active_scene_idx,
+        scenes_captured: project.scenes.len(),
+        tile_patches_count: project.tile_patches.len(),
+        extended_assets_count: project.extended_assets.len(),
+        audio_triggers_count: project.audio_triggers.len(),
+        audio_replacements_count: project.audio_event_replacements.len(),
+    };
+    let manifest_bytes = serde_json::to_vec_pretty(&manifest_dto)
+        .map_err(|e| format!("Error serializando manifiesto del workspace: {}", e))?;
+    atomic_write_bytes(&paths.manifest_file, &manifest_bytes)
         .map_err(|e| format!("Error guardando '{}': {}", paths.manifest_file.display(), e))?;
 
-    // También actualizar el código C generado en `src/` si existe
+    // También actualizar el código C generado en `src/` si existe (nunca toca `base/` ni `scripts/*.ngscript`)
     if !project.raw_c_source.is_empty() {
         let _ = codegen::generate_modified_c_file(project);
     }
@@ -478,7 +517,9 @@ pub fn save_workspace(project: &NgsProject, workspace_root: &Path) -> Result<Str
     ))
 }
 
-/// Abre y restaura un Workspace existente desde su archivo `project.ngs.json` o carpeta raíz.
+/// Abre y restaura un Workspace existente de forma transaccional:
+/// si `project.ngs.json` o `world/world.json` están truncados o corruptos, retorna `Err`
+/// SIN sobrescribir el `project` válido que ya estuviera abierto en memoria (`T15`).
 pub fn load_workspace(manifest_or_dir: &Path, project: &mut NgsProject) -> Result<String, String> {
     let workspace_root = if manifest_or_dir.is_dir() {
         manifest_or_dir.to_path_buf()
@@ -499,15 +540,51 @@ pub fn load_workspace(manifest_or_dir: &Path, project: &mut NgsProject) -> Resul
 
     let manifest_text = fs::read_to_string(&paths.manifest_file)
         .map_err(|e| format!("Error leyendo 'project.ngs.json': {}", e))?;
+    let manifest: WorkspaceManifestDto = serde_json::from_str(&manifest_text).map_err(|e| {
+        format!(
+            "Manifiesto 'project.ngs.json' corrupto o truncado en '{}': {}",
+            paths.manifest_file.display(),
+            e
+        )
+    })?;
 
-    let saved_title = extract_json_string(&manifest_text, "game_title")
-        .unwrap_or_else(|| "Proyecto_NGS".to_string());
-    let saved_template = extract_json_string(&manifest_text, "workspace_template")
-        .unwrap_or_else(|| "existing_game".to_string());
-    let base_rel = extract_json_string(&manifest_text, "base_source_rel_path").unwrap_or_default();
-    let widescreen = extract_json_bool(&manifest_text, "widescreen_16_9").unwrap_or(false);
-    let selected_palette = extract_json_usize(&manifest_text, "selected_palette").unwrap_or(1);
-    let active_scene_idx = extract_json_usize(&manifest_text, "active_scene_idx").unwrap_or(0);
+    if manifest.schema_version == 0 || manifest.schema_version > 2 {
+        return Err(format!(
+            "Versión de esquema de manifiesto no soportada: {}",
+            manifest.schema_version
+        ));
+    }
+    if manifest.ngs_workspace_version != "2.2" && manifest.ngs_workspace_version != "4.0" {
+        return Err(format!(
+            "Versión de workspace no soportada: '{}'",
+            manifest.ngs_workspace_version
+        ));
+    }
+    if manifest.game_title.trim().is_empty() {
+        return Err("Manifiesto inválido: 'game_title' está vacío.".to_string());
+    }
+
+    // Validar que `base_source_rel_path` no intente salir del Workspace (`..` o ruta absoluta).
+    let base_rel = manifest.base_source_rel_path.trim().to_string();
+    if !base_rel.is_empty() {
+        let rel_p = Path::new(&base_rel);
+        if rel_p.is_absolute()
+            || rel_p
+                .components()
+                .any(|c| matches!(c, Component::ParentDir | Component::Prefix(_) | Component::RootDir))
+        {
+            return Err(format!(
+                "Ruta base insegura fuera del Workspace: '{}'",
+                base_rel
+            ));
+        }
+    }
+
+    // Cargar y validar `world/` + `levels/` ANTES de mutar `project` (`T12`, `T14`, `T15`).
+    let loaded_world_opt = load_world_from_workspace(&workspace_root)?;
+
+    // Construir todo el estado en `staging` para preservar transaccionalidad completa (`T15`).
+    let mut staging = NgsProject::default();
 
     // 1. Cargar la ROM o código base desde `base/`
     if !base_rel.is_empty() {
@@ -519,30 +596,35 @@ pub fn load_workspace(manifest_or_dir: &Path, project: &mut NgsProject) -> Resul
                 .unwrap_or("")
                 .to_ascii_lowercase();
             if ext == "nes" {
-                parser::load_nes_rom_into_project(&base_full, project)?;
+                parser::load_nes_rom_into_project(&base_full, &mut staging)?;
             } else if ext == "c" {
-                parser::load_c_and_asm_into_project(&base_full, project)?;
+                parser::load_c_and_asm_into_project(&base_full, &mut staging)?;
             }
+        } else {
+            return Err(format!(
+                "Archivo base '{}' referenciado por el Workspace no existe.",
+                base_full.display()
+            ));
         }
     } else {
-        project.clear_to_new_project();
+        staging.clear_to_new_project();
     }
 
-    project.game_title = saved_title.clone();
-    project.workspace_dir = Some(workspace_root.clone());
-    project.workspace_template = Some(saved_template);
-    project.base_source_rel_path = if base_rel.is_empty() {
+    staging.game_title = manifest.game_title.clone();
+    staging.workspace_dir = Some(workspace_root.clone());
+    staging.workspace_template = Some(manifest.workspace_template);
+    staging.base_source_rel_path = if base_rel.is_empty() {
         None
     } else {
         Some(base_rel)
     };
-    project.widescreen_16_9 = widescreen;
-    project.selected_palette = selected_palette.min(7);
+    staging.widescreen_16_9 = manifest.widescreen_16_9;
+    staging.selected_palette = manifest.selected_palette.min(7);
 
-    let slug = sanitize_slug(&project.game_title);
-    project.c_file_path = Some(paths.src_dir.join(format!("{}.c", slug)));
+    let slug = sanitize_slug(&staging.game_title);
+    staging.c_file_path = Some(paths.src_dir.join(format!("{}.c", slug)));
 
-    // 2. Restaurar escenas capturadas si existen en `scenes/index.tsv`
+    // 2. Restaurar escenas capturadas si existen en `scenes/index.tsv` (evidencia `G7`, nunca niveles inventados `T12`)
     let scene_index_path = paths.scenes_dir.join("index.tsv");
     if scene_index_path.exists() {
         if let Ok(index_str) = fs::read_to_string(&scene_index_path) {
@@ -563,17 +645,17 @@ pub fn load_workspace(manifest_or_dir: &Path, project: &mut NgsProject) -> Resul
                 }
             }
             if !loaded_scenes.is_empty() {
-                project.scenes = loaded_scenes;
+                staging.scenes = loaded_scenes;
             }
         }
     }
-    if !project.scenes.is_empty() {
-        project.active_scene_idx = active_scene_idx.min(project.scenes.len() - 1);
+    if !staging.scenes.is_empty() {
+        staging.active_scene_idx = manifest.active_scene_idx.min(staging.scenes.len() - 1);
     }
 
     // 3. Restaurar parches no destructivos de tiles (`patches.tsv`)
-    project.tile_patches.clear();
-    project.modified_tiles.clear();
+    staging.tile_patches.clear();
+    staging.modified_tiles.clear();
     let patches_path = paths.tile_patches_dir.join("patches.tsv");
     if patches_path.exists() {
         if let Ok(patches_str) = fs::read_to_string(&patches_path) {
@@ -596,7 +678,7 @@ pub fn load_workspace(manifest_or_dir: &Path, project: &mut NgsProject) -> Resul
                                 }
                             }
                         }
-                        project.tile_patches.insert(
+                        staging.tile_patches.insert(
                             id.clone(),
                             TilePatch {
                                 id: id.clone(),
@@ -605,7 +687,7 @@ pub fn load_workspace(manifest_or_dir: &Path, project: &mut NgsProject) -> Resul
                                 auto_prg_offsets,
                             },
                         );
-                        project.modified_tiles.insert(id.tile_index as usize, modif);
+                        staging.modified_tiles.insert(id.tile_index as usize, modif);
                     }
                 }
             }
@@ -613,7 +695,7 @@ pub fn load_workspace(manifest_or_dir: &Path, project: &mut NgsProject) -> Resul
     }
 
     // 4. Restaurar activos de Memoria Extendida Ilimitada (`extended_assets.tsv`)
-    project.extended_assets.clear();
+    staging.extended_assets.clear();
     let ext_path = paths.creations_dir.join("extended_assets.tsv");
     if ext_path.exists() {
         if let Ok(ext_str) = fs::read_to_string(&ext_path) {
@@ -646,7 +728,7 @@ pub fn load_workspace(manifest_or_dir: &Path, project: &mut NgsProject) -> Resul
                             ]));
                         }
                     }
-                    project.extended_assets.push(ExtendedGraphicAsset {
+                    staging.extended_assets.push(ExtendedGraphicAsset {
                         asset_id,
                         name,
                         target_graphic_id,
@@ -661,13 +743,13 @@ pub fn load_workspace(manifest_or_dir: &Path, project: &mut NgsProject) -> Resul
     }
 
     // 5. Restaurar nombres personalizados de entidades
-    project.entity_custom_names.clear();
+    staging.entity_custom_names.clear();
     let ent_path = paths.creations_dir.join("entity_names.tsv");
     if ent_path.exists() {
         if let Ok(ent_str) = fs::read_to_string(&ent_path) {
             for line in ent_str.lines() {
                 if let Some((k, v)) = line.split_once('\t') {
-                    project
+                    staging
                         .entity_custom_names
                         .insert(k.to_string(), v.to_string());
                 }
@@ -675,9 +757,9 @@ pub fn load_workspace(manifest_or_dir: &Path, project: &mut NgsProject) -> Resul
         }
     }
 
-    // 6. Restaurar reemplazos de audio
-    project.audio_event_replacements.clear();
-    project.audio_replacements.clear();
+    // 6. Restaurar reemplazos de audio (`T16`)
+    staging.audio_event_replacements.clear();
+    staging.audio_replacements.clear();
     let audio_path = paths.audio_bgm_dir.join("audio_replacements.tsv");
     if audio_path.exists() {
         if let Ok(aud_str) = fs::read_to_string(&audio_path) {
@@ -704,20 +786,28 @@ pub fn load_workspace(manifest_or_dir: &Path, project: &mut NgsProject) -> Resul
                             external_file_path: cols[4].to_string(),
                             is_sfx_wav: cols[5] == "1",
                         };
-                        project.set_event_replacement(key, rep);
+                        staging.set_event_replacement(key, rep);
                     }
                 }
             }
         }
     }
 
+    // 7. Asignar `WorldDocument`: si es legado sin `world/`, inicializar únicamente el raíz mínimo sin inventar niveles (`T12`).
+    staging.world = loaded_world_opt
+        .unwrap_or_else(|| WorldDocument::new_minimal(format!("prj_{}", slug), &staging.game_title));
+
     // Reconstruir el catálogo gráfico aplicando todos los parches cargados
-    project.rebuild_global_tile_catalog();
-    project.apply_all_patches_to_memory();
+    staging.rebuild_global_tile_catalog();
+    staging.apply_all_patches_to_memory();
+
+    *project = staging;
 
     Ok(format!(
-        "Workspace '{}' cargado correctamente ({} parches gráficos, {} escenas, {} activos HD).",
+        "Workspace '{}' cargado correctamente ({} nodos mundo, {} niveles, {} parches gráficos, {} escenas, {} activos HD).",
         project.game_title,
+        project.world.nodes.len(),
+        project.world.levels.len(),
         project.tile_patches.len(),
         project.scenes.len(),
         project.extended_assets.len()
@@ -1025,63 +1115,4 @@ fn decode_audio_trigger(s: &str) -> Option<AudioTrigger> {
         }),
         _ => Some(AudioTrigger::Unknown),
     }
-}
-
-fn escape_json(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
-}
-
-fn extract_json_string(json: &str, key: &str) -> Option<String> {
-    let needle = format!("\"{}\"", key);
-    let idx = json.find(&needle)?;
-    let rest = &json[idx + needle.len()..];
-    let colon = rest.find(':')?;
-    let after_colon = rest[colon + 1..].trim_start();
-    if !after_colon.starts_with('"') {
-        return None;
-    }
-    let content = &after_colon[1..];
-    let mut out = String::new();
-    let mut escaped = false;
-    for ch in content.chars() {
-        if escaped {
-            out.push(ch);
-            escaped = false;
-        } else if ch == '\\' {
-            escaped = true;
-        } else if ch == '"' {
-            return Some(out);
-        } else {
-            out.push(ch);
-        }
-    }
-    None
-}
-
-fn extract_json_bool(json: &str, key: &str) -> Option<bool> {
-    let needle = format!("\"{}\"", key);
-    let idx = json.find(&needle)?;
-    let rest = &json[idx + needle.len()..];
-    let colon = rest.find(':')?;
-    let after_colon = rest[colon + 1..].trim_start();
-    if after_colon.starts_with("true") {
-        Some(true)
-    } else if after_colon.starts_with("false") {
-        Some(false)
-    } else {
-        None
-    }
-}
-
-fn extract_json_usize(json: &str, key: &str) -> Option<usize> {
-    let needle = format!("\"{}\"", key);
-    let idx = json.find(&needle)?;
-    let rest = &json[idx + needle.len()..];
-    let colon = rest.find(':')?;
-    let after_colon = rest[colon + 1..].trim_start();
-    let digits: String = after_colon
-        .chars()
-        .take_while(|c| c.is_ascii_digit())
-        .collect();
-    digits.parse::<usize>().ok()
 }

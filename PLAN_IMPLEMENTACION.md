@@ -910,7 +910,7 @@ Estado de todas: ⏳ **Pendiente** (nada implementado). Cada fase = PR(s) peque�
 | :---: | :--- | :---: | :--- | :--- | :--- |
 | 0 | **W0** Baseline, contrato de idioma y arquitectura | 🔴 | ✅ [`docs/worldgraph-architecture.md`](docs/worldgraph-architecture.md), [`docs/ngscript-language.md`](docs/ngscript-language.md), `tests/w0_contracts.rs`, baseline `12/12` | ✅ Doc coherente + repo intacto | Decisiones de §9.2 |
 | 1 | **W1** `WorldGraph`/`LevelMap` y validadores puros | 🔴 | ✅ `src/world/{mod,ids,model,validation,commands,tests}.rs`, `src/levels/{mod,model}.rs` | ✅ `T01–T10` (`10/10 ok`) | — |
-| 2 | **W2** Persistencia versionada y migración | 🔴 | `world/`, `levels/`, `scripts/` por ID; escritura segura; carga de workspaces antiguos | T11–T16 | Corrige C4 (escritura ignorada) |
+| 2 | **W2** Persistencia versionada y migración | 🔴 | ✅ `src/world/{persistence,persistence_tests}.rs`, `src/workspace.rs` (`world/`, `levels/`, `serde`/`serde_json`, escritura atómica) | ✅ `T11–T16` (`6/6 ok`) | Corrige C4 (escritura ignorada y placeholder explícito) |
 | 3 | **W3** World Studio (grafo editable) | 🟠 | Pestaña nueva con jerarquía + canvas | T17–T20 | — |
 | 4 | **W4** Level Studio (mapas reales) | 🟠 | Canvas > 256×240, capas, *Edit Asset* vs *Paint Instance* | T21–T26 | Fase 5 (lienzo de mapas/colisiones) |
 | 5 | **W5** Objetos, componentes, portales y `GameplayProfile` | 🟠 | Vocabulario de componentes; bindings pendientes marcados *NOT EXECUTABLE YET* | T27–T30 | Fase 4 (colisiones) |
@@ -955,4 +955,5 @@ Estado de todas: ⏳ **Pendiente** (nada implementado). Cada fase = PR(s) peque�
 | 2026-11-08 | Decisiones del usuario: D1 = serde/serde_json; D3 = commits directos en master; implementación **en pausa** hasta aprobar el plan | ✅ Registrado |
 | 2026-12-04 | **W0 completado**: contratos `docs/worldgraph-architecture.md` y `docs/ngscript-language.md`, auditoría D2 (`vcvars64.bat` x86 BuildTools), baseline `12/12` tests + `w0_contracts` en verde | ✅ Gate W0 PASS |
 | 2026-12-05 | **W1 completado**: modelo puro `WorldGraph` + `LevelMap` (`src/world/*`, `src/levels/*`), IDs estables, comandos transaccionales y validadores con `T01–T10` en verde sin regresiones | ✅ Gate W1 PASS |
-| — | W2 … W10 | ⏳ Pendiente (`W2–W10` no iniciadas) |
+| 2026-12-05 | **W2 completado**: persistencia versionada `world/world.json` + `world/graph_layout.json` + `levels/<LevelId>.json` con `serde`/`serde_json`, escritura atómica, bloqueo de *path traversal* y migración transaccional compatible con `v2.2` (`T11–T16` en verde) | ✅ Gate W2 PASS |
+| — | W3 … W10 | ⏳ Pendiente (`W3–W10` no iniciadas) |
