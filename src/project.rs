@@ -322,6 +322,8 @@ pub struct NgsProject {
     pub palettes: [[u8; 4]; 8],
     pub selected_palette: usize,
     pub widescreen_16_9: bool,
+    /// Modelo nativo WorldGraph + LevelDefinitions (Fase W1; separado de `scenes` / evidencia retro)
+    pub world: crate::world::WorldDocument,
 }
 
 impl Default for NgsProject {
@@ -378,6 +380,7 @@ impl Default for NgsProject {
             ],
             selected_palette: 1,
             widescreen_16_9: false,
+            world: crate::world::WorldDocument::default(),
         }
     }
 }
@@ -387,6 +390,7 @@ impl NgsProject {
         *self = Self::default();
         self.loaded = true;
         self.game_title = "Nuevo_Juego_NGS".to_string();
+        self.world = crate::world::WorldDocument::new_minimal("prj_nuevo_juego", &self.game_title);
         self.global_tiles.clear();
         for i in 0..512 {
             let source = if i < 256 {

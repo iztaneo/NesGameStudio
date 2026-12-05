@@ -909,7 +909,7 @@ Estado de todas: ⏳ **Pendiente** (nada implementado). Cada fase = PR(s) peque�
 | Orden | Fase | Prioridad | Entrega | Gate (IDs de prueba) | Absorbe del plan original |
 | :---: | :--- | :---: | :--- | :--- | :--- |
 | 0 | **W0** Baseline, contrato de idioma y arquitectura | 🔴 | ✅ [`docs/worldgraph-architecture.md`](docs/worldgraph-architecture.md), [`docs/ngscript-language.md`](docs/ngscript-language.md), `tests/w0_contracts.rs`, baseline `12/12` | ✅ Doc coherente + repo intacto | Decisiones de §9.2 |
-| 1 | **W1** `WorldGraph`/`LevelMap` y validadores puros | 🔴 | `src/world/*`, `src/levels/*` (modelo, IDs estables, comandos, validación) | T01–T10 | — |
+| 1 | **W1** `WorldGraph`/`LevelMap` y validadores puros | 🔴 | ✅ `src/world/{mod,ids,model,validation,commands,tests}.rs`, `src/levels/{mod,model}.rs` | ✅ `T01–T10` (`10/10 ok`) | — |
 | 2 | **W2** Persistencia versionada y migración | 🔴 | `world/`, `levels/`, `scripts/` por ID; escritura segura; carga de workspaces antiguos | T11–T16 | Corrige C4 (escritura ignorada) |
 | 3 | **W3** World Studio (grafo editable) | 🟠 | Pestaña nueva con jerarquía + canvas | T17–T20 | — |
 | 4 | **W4** Level Studio (mapas reales) | 🟠 | Canvas > 256×240, capas, *Edit Asset* vs *Paint Instance* | T21–T26 | Fase 5 (lienzo de mapas/colisiones) |
@@ -954,4 +954,5 @@ Estado de todas: ⏳ **Pendiente** (nada implementado). Cada fase = PR(s) peque�
 | 2026-11-08 | Ejemplo NGScript español de §3 Módulo 5 sustituido por inglés | ✅ Solo texto |
 | 2026-11-08 | Decisiones del usuario: D1 = serde/serde_json; D3 = commits directos en master; implementación **en pausa** hasta aprobar el plan | ✅ Registrado |
 | 2026-12-04 | **W0 completado**: contratos `docs/worldgraph-architecture.md` y `docs/ngscript-language.md`, auditoría D2 (`vcvars64.bat` x86 BuildTools), baseline `12/12` tests + `w0_contracts` en verde | ✅ Gate W0 PASS |
-| — | W1 … W10 | ⏳ Pendiente (`W1` en curso; `W2–W10` no iniciadas) |
+| 2026-12-05 | **W1 completado**: modelo puro `WorldGraph` + `LevelMap` (`src/world/*`, `src/levels/*`), IDs estables, comandos transaccionales y validadores con `T01–T10` en verde sin regresiones | ✅ Gate W1 PASS |
+| — | W2 … W10 | ⏳ Pendiente (`W2–W10` no iniciadas) |

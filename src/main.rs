@@ -1,11 +1,15 @@
 mod codegen;
 mod editors;
 mod graphics;
+#[allow(dead_code)]
+mod levels;
 mod parser;
 mod project;
 mod runtime;
 #[cfg(target_os = "windows")]
 mod win32_show;
+#[allow(dead_code)]
+mod world;
 mod workspace;
 
 use eframe::egui::{self, Color32, RichText};
