@@ -615,3 +615,37 @@ fn t26_save_and_reopen_layers_tiles_metatiles_objects_and_collisions_identically
     assert_eq!(reopened.world, expected_world);
     let _ = fs::remove_dir_all(&tmp);
 }
+
+
+/// Verifies that clicking a node in the detached Node Viewer immediately syncs Level Studio
+/// to its attached LevelId (or to the unlinked Node <-> Level Binding view when `level_id` is None).
+#[test]
+fn test_selecting_world_node_syncs_level_editor_binding_immediately() {
+    let tmp = make_temp_dir("node_sync");
+    let demo_ws = tmp.join("HybridSync_Workspace");
+
+    let mut proj = NgsProject::default();
+    crate::editors::world_demo::create_and_load_hybrid_demo_workspace(&demo_ws, &mut proj).unwrap();
+
+    let mut world_viewer = crate::editors::world_actions::WorldEditorState::default();
+    let mut level_studio = LevelEditorState::default();
+
+    // 1. Clicking `nd_forest` -> syncs Level Studio to `LV_FOREST` (1024x240)
+    world_viewer.select_node_and_sync_binding(&proj.world, NodeId::new("nd_forest"));
+    let selected = world_viewer.just_selected_node.take().expect("emits selected node");
+    level_studio.sync_with_selected_world_node(&proj.world, selected);
+    assert_eq!(level_studio.bound_node_id, Some(NodeId::new("nd_forest")));
+    assert_eq!(level_studio.active_level_id, Some(LevelId::new("LV_FOREST")));
+
+    // 2. Clicking `rm_inn` (which has no LevelDefinition yet) -> switches Level Studio to unlinked binding mode!
+    world_viewer.select_node_and_sync_binding(&proj.world, NodeId::new("rm_inn"));
+    let selected_inn = world_viewer.just_selected_node.take().unwrap();
+    level_studio.sync_with_selected_world_node(&proj.world, selected_inn);
+    assert_eq!(level_studio.bound_node_id, Some(NodeId::new("rm_inn")));
+    assert_eq!(
+        level_studio.active_level_id, None,
+        "unlinked node must show the Node<->Level binding screen instead of an unrelated level"
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}

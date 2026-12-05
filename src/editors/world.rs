@@ -1,16 +1,14 @@
-use eframe::egui::{self, Color32, Pos2, Rect, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Color32, Margin, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 
 use crate::editors::world_actions::{ProvenanceFilter, WorldEditorState};
 use crate::project::NgsProject;
-use crate::world::ids::{
-    GameplayProfileId, HandlerId, NodeId, PortId, ScriptId, SpawnId,
-};
+use crate::world::ids::{GameplayProfileId, HandlerId, NodeId, PortId, ScriptId, SpawnId};
 use crate::world::model::{
     ActivationKind, NodeKind, NodeVisualPos, ProvenanceKind, TransitionGuard,
 };
 
-const NODE_CARD_W: f32 = 176.0;
-const NODE_CARD_H: f32 = 76.0;
+const NODE_CARD_W: f32 = 210.0;
+const NODE_CARD_H: f32 = 88.0;
 
 fn kind_badge(kind: NodeKind) -> (&'static str, Color32) {
     match kind {
@@ -28,8 +26,8 @@ fn kind_badge(kind: NodeKind) -> (&'static str, Color32) {
 fn provenance_badge(kind: ProvenanceKind) -> (&'static str, Color32) {
     match kind {
         ProvenanceKind::Authored => ("Authored", Color32::from_rgb(95, 225, 145)),
-        ProvenanceKind::UserConfirmed => ("UserConfirmed", Color32::from_rgb(95, 210, 245)),
-        ProvenanceKind::Observed => ("Observed (Evidence)", Color32::from_rgb(245, 195, 90)),
+        ProvenanceKind::UserConfirmed => ("Confirmed", Color32::from_rgb(95, 210, 245)),
+        ProvenanceKind::Observed => ("Observed", Color32::from_rgb(245, 195, 90)),
         ProvenanceKind::Inferred => ("Inferred [?]", Color32::from_rgb(255, 145, 75)),
         ProvenanceKind::Unknown => ("Unknown [?]", Color32::from_rgb(160, 165, 175)),
     }
@@ -39,46 +37,73 @@ impl WorldEditorState {
     pub fn ui(&mut self, _ctx: &egui::Context, ui: &mut egui::Ui, project: &mut NgsProject) {
         self.ensure_layout_seeded(&mut project.world);
 
-        // Top toolbar
-        egui::TopBottomPanel::top("ngs_world_studio_toolbar")
+        // Spacious top bar with clean separation
+        egui::TopBottomPanel::top("ngs_world_viewer_top")
             .resizable(false)
+            .frame(egui::Frame::none().inner_margin(Margin::symmetric(14.0, 10.0)))
             .show_inside(ui, |ui| {
                 self.render_top_toolbar(ui, project);
             });
 
-        // Left containment tree panel
-        egui::SidePanel::left("ngs_world_studio_tree")
-            .resizable(true)
-            .default_width(275.0)
-            .min_width(230.0)
+        // Bottom live binding strip: always shows how the selected node links to its Level Editor
+        egui::TopBottomPanel::bottom("ngs_world_viewer_binding_footer")
+            .resizable(false)
+            .frame(
+                egui::Frame::none()
+                    .fill(Color32::from_rgb(24, 30, 42))
+                    .inner_margin(Margin::symmetric(14.0, 10.0)),
+            )
             .show_inside(ui, |ui| {
-                self.render_left_hierarchy_panel(ui, project);
+                self.render_bottom_binding_strip(ui, project);
             });
 
-        // Right node & portal inspector
-        egui::SidePanel::right("ngs_world_studio_inspector")
-            .resizable(true)
-            .default_width(345.0)
-            .min_width(300.0)
-            .show_inside(ui, |ui| {
-                self.render_right_inspector_panel(ui, project);
-            });
+        // Optional collapsible left hierarchy drawer
+        if self.show_hierarchy_drawer {
+            egui::SidePanel::left("ngs_world_viewer_tree")
+                .resizable(true)
+                .default_width(245.0)
+                .min_width(210.0)
+                .frame(
+                    egui::Frame::none()
+                        .fill(Color32::from_rgb(22, 25, 34))
+                        .inner_margin(Margin::symmetric(12.0, 10.0)),
+                )
+                .show_inside(ui, |ui| {
+                    self.render_left_hierarchy_panel(ui, project);
+                });
+        }
 
-        // Center navigable graph canvas
-        egui::CentralPanel::default().show_inside(ui, |ui| {
-            self.render_center_graph_canvas(ui, project);
-        });
+        // Optional collapsible right portal/node inspector drawer (off by default to keep graph airy!)
+        if self.show_inspector_drawer {
+            egui::SidePanel::right("ngs_world_viewer_inspector")
+                .resizable(true)
+                .default_width(330.0)
+                .min_width(290.0)
+                .frame(
+                    egui::Frame::none()
+                        .fill(Color32::from_rgb(22, 25, 34))
+                        .inner_margin(Margin::symmetric(12.0, 10.0)),
+                )
+                .show_inside(ui, |ui| {
+                    self.render_right_inspector_panel(ui, project);
+                });
+        }
+
+        // Wide, uncluttered graph canvas
+        egui::CentralPanel::default()
+            .frame(egui::Frame::none().inner_margin(Margin::symmetric(10.0, 6.0)))
+            .show_inside(ui, |ui| {
+                self.render_center_graph_canvas(ui, project);
+            });
     }
 
     fn render_top_toolbar(&mut self, ui: &mut egui::Ui, project: &mut NgsProject) {
+        ui.spacing_mut().item_spacing = Vec2::new(10.0, 8.0);
         ui.horizontal_wrapped(|ui| {
-            ui.label(
-                RichText::new("WORLD STUDIO (WorldGraph)")
-                    .strong()
-                    .color(Color32::from_rgb(120, 225, 180)),
-            );
-            ui.separator();
+            ui.toggle_value(&mut self.show_hierarchy_drawer, "Arbol Jerarquico");
+            ui.toggle_value(&mut self.show_inspector_drawer, "Editar Portales / Nodo");
 
+            ui.separator();
             if ui.button("Zoom -").clicked() {
                 self.action_zoom_canvas(&mut project.world, 0.85);
             }
@@ -86,7 +111,7 @@ impl WorldEditorState {
             if ui.button("Zoom +").clicked() {
                 self.action_zoom_canvas(&mut project.world, 1.18);
             }
-            if ui.button("Centrar 100%").clicked() {
+            if ui.button("Centrar").clicked() {
                 self.action_reset_view(&mut project.world);
             }
             if ui.button("Auto-Ordenar").clicked() {
@@ -95,28 +120,21 @@ impl WorldEditorState {
             }
 
             ui.separator();
-            ui.label("Filtro procedencia:");
-            for (flt, label) in [
-                (ProvenanceFilter::All, "Todos"),
-                (ProvenanceFilter::Authored, "Authored"),
-                (ProvenanceFilter::Observed, "Observed"),
-                (ProvenanceFilter::Inferred, "Inferred"),
-                (ProvenanceFilter::Unknown, "Unknown"),
-            ] {
-                if ui
-                    .selectable_label(self.provenance_filter == flt, label)
-                    .clicked()
-                {
-                    self.provenance_filter = flt;
-                }
-            }
+            egui::ComboBox::from_id_salt("world_prov_filter_combo")
+                .selected_text(format!("Filtro: {:?}", self.provenance_filter))
+                .show_ui(ui, |ui| {
+                    for (flt, lbl) in [
+                        (ProvenanceFilter::All, "Todos"),
+                        (ProvenanceFilter::Authored, "Authored"),
+                        (ProvenanceFilter::Observed, "Observed"),
+                        (ProvenanceFilter::Inferred, "Inferred"),
+                        (ProvenanceFilter::Unknown, "Unknown"),
+                    ] {
+                        ui.selectable_value(&mut self.provenance_filter, flt, lbl);
+                    }
+                });
 
             ui.separator();
-            if ui.button("Guardar Grafo").clicked() {
-                project.auto_sync_workspace();
-                self.last_info_banner =
-                    Some("WorldGraph sincronizado en el Workspace.".to_string());
-            }
             if ui
                 .button(
                     RichText::new("Cargar Demo Hibrida 4.0")
@@ -139,7 +157,10 @@ impl WorldEditorState {
                     &demo_dir, project,
                 ) {
                     Ok(msg) => {
-                        self.select_node(&project.world, NodeId::new("nd_village"));
+                        self.select_node_and_sync_binding(
+                            &project.world,
+                            NodeId::new("nd_village"),
+                        );
                         self.pending_level_studio_notice = None;
                         self.last_diagnostic = None;
                         self.last_info_banner = Some(msg);
@@ -149,67 +170,126 @@ impl WorldEditorState {
             }
         });
 
-        // Honest banners for validation errors, actions, and W4 pending Level Studio
         if let Some(err) = &self.last_diagnostic {
+            ui.add_space(4.0);
             ui.colored_label(
                 Color32::from_rgb(255, 115, 115),
                 format!("Diagnostico: {}", err),
             );
         }
-        if let Some(notice) = &self.pending_level_studio_notice {
-            ui.colored_label(Color32::from_rgb(250, 205, 95), notice);
-        } else if let Some(info) = &self.last_info_banner {
-            ui.colored_label(Color32::from_rgb(135, 225, 165), info);
-        }
+    }
+
+    fn render_bottom_binding_strip(&mut self, ui: &mut egui::Ui, project: &mut NgsProject) {
+        ui.spacing_mut().item_spacing = Vec2::new(12.0, 6.0);
+        let Some(sel_id) = self.selected_node.clone() else {
+            ui.weak("Haz clic en cualquier nodo para ver y abrir su vinculacion en la Ventana Principal.");
+            return;
+        };
+        let Some(node) = project.world.nodes.get(&sel_id).cloned() else {
+            return;
+        };
+
+        let outgoing = project
+            .world
+            .transitions
+            .values()
+            .filter(|t| t.from_node == sel_id)
+            .count();
+        let incoming = project
+            .world
+            .transitions
+            .values()
+            .filter(|t| t.to_node == sel_id)
+            .count();
+
+        ui.horizontal_wrapped(|ui| {
+            let (k_lbl, k_col) = kind_badge(node.kind);
+            ui.colored_label(k_col, RichText::new(format!("[{}]", k_lbl)).strong());
+            ui.label(RichText::new(format!("{} ({})", node.display_name, sel_id)).strong());
+            ui.label("<===>");
+
+            match &node.level_id {
+                Some(lv_id) => {
+                    let dims = project
+                        .world
+                        .levels
+                        .get(lv_id)
+                        .map(|lv| format!("{}x{} px", lv.bounds.pixel_width(), lv.bounds.pixel_height()))
+                        .unwrap_or_default();
+                    ui.colored_label(
+                        Color32::from_rgb(105, 240, 165),
+                        RichText::new(format!("Nivel Vinculado: {} ({})", lv_id, dims)).strong(),
+                    );
+                    if ui.button("Enfocar Editor de Nivel").clicked() {
+                        self.select_node_and_sync_binding(&project.world, sel_id.clone());
+                    }
+                }
+                None => {
+                    ui.colored_label(
+                        Color32::from_rgb(250, 195, 95),
+                        "Sin mapa vinculado (Contenedor o pendiente de crear nivel)",
+                    );
+                    if node.kind != NodeKind::Root
+                        && ui.button("+ Crear y Vincular Nivel Ahora").clicked()
+                        && self
+                            .action_create_and_attach_level(&mut project.world, &sel_id)
+                            .is_ok()
+                    {
+                        project.auto_sync_workspace();
+                        self.select_node_and_sync_binding(&project.world, sel_id.clone());
+                    }
+                }
+            }
+
+            ui.separator();
+            ui.weak(format!(
+                "Portales salientes: {} | Entrantes: {}",
+                outgoing, incoming
+            ));
+        });
     }
 
     fn render_left_hierarchy_panel(&mut self, ui: &mut egui::Ui, project: &mut NgsProject) {
-        ui.heading("1. Jerarquia de Contencion");
-        ui.weak("Contencion aciclica (Padre -> Hijo). Las rutas jugables van aparte.");
-        ui.separator();
+        ui.spacing_mut().item_spacing = Vec2::new(8.0, 7.0);
+        ui.heading("Jerarquia");
+        ui.add_space(4.0);
 
-        // Quick child creation bar under currently selected node
         let active_parent = self
             .selected_node
             .clone()
             .unwrap_or_else(|| project.world.root_node.clone());
 
-        ui.label(format!("Crear hijo dentro de '{}':", active_parent));
+        egui::ComboBox::from_id_salt("world_new_node_kind")
+            .selected_text(format!("Tipo: {}", kind_badge(self.new_node_kind).0))
+            .show_ui(ui, |ui| {
+                for k in [
+                    NodeKind::World,
+                    NodeKind::Region,
+                    NodeKind::Level,
+                    NodeKind::Room,
+                    NodeKind::Section,
+                    NodeKind::Minigame,
+                    NodeKind::Cutscene,
+                ] {
+                    ui.selectable_value(&mut self.new_node_kind, k, kind_badge(k).0);
+                }
+            });
+        ui.text_edit_singleline(&mut self.new_node_name);
         ui.horizontal(|ui| {
-            egui::ComboBox::from_id_salt("world_new_node_kind")
-                .selected_text(kind_badge(self.new_node_kind).0)
-                .show_ui(ui, |ui| {
-                    for k in [
-                        NodeKind::World,
-                        NodeKind::Region,
-                        NodeKind::Level,
-                        NodeKind::Room,
-                        NodeKind::Section,
-                        NodeKind::Minigame,
-                        NodeKind::Cutscene,
-                    ] {
-                        ui.selectable_value(&mut self.new_node_kind, k, kind_badge(k).0);
-                    }
-                });
-            ui.text_edit_singleline(&mut self.new_node_name);
-        });
-        ui.horizontal(|ui| {
-            if ui.button("+ Crear Nodo Hijo").clicked() {
+            if ui.button("+ Hijo").clicked() {
                 let name = self.new_node_name.clone();
                 let kind = self.new_node_kind;
-                if self
-                    .action_create_child_node(&mut project.world, active_parent.clone(), kind, &name)
-                    .is_ok()
+                if let Ok(created) =
+                    self.action_create_child_node(&mut project.world, active_parent.clone(), kind, &name)
                 {
                     project.auto_sync_workspace();
+                    self.select_node_and_sync_binding(&project.world, created);
                 }
             }
             if active_parent != project.world.root_node && ui.button("Duplicar").clicked() {
-                if self
-                    .action_copy_node(&mut project.world, &active_parent)
-                    .is_ok()
-                {
+                if let Ok(copied) = self.action_copy_node(&mut project.world, &active_parent) {
                     project.auto_sync_workspace();
+                    self.select_node_and_sync_binding(&project.world, copied);
                 }
             }
         });
@@ -237,27 +317,19 @@ impl WorldEditorState {
             return;
         };
 
-        let visible_by_filter =
-            node.kind == NodeKind::Root || self.provenance_filter.matches(node.source.kind);
-
-        if visible_by_filter {
+        if node.kind == NodeKind::Root || self.provenance_filter.matches(node.source.kind) {
             let (k_tag, k_col) = kind_badge(node.kind);
-            let (p_tag, _) = provenance_badge(node.source.kind);
             let is_sel = self.selected_node.as_ref() == Some(node_id);
 
             ui.horizontal(|ui| {
                 ui.add_space((depth as f32) * 14.0);
                 ui.colored_label(k_col, format!("[{}]", k_tag));
                 let label_txt = match &node.level_id {
-                    Some(lv) => format!("{} ({}) [{}]", node.display_name, lv, p_tag),
-                    None => format!("{} [{}]", node.display_name, p_tag),
+                    Some(lv) => format!("{} -> {}", node.display_name, lv),
+                    None => node.display_name.clone(),
                 };
-                let resp = ui.selectable_label(is_sel, label_txt);
-                if resp.clicked() {
-                    self.select_node(&project.world, node_id.clone());
-                }
-                if resp.double_clicked() {
-                    self.action_double_click_node(&project.world, node_id);
+                if ui.selectable_label(is_sel, label_txt).clicked() {
+                    self.select_node_and_sync_binding(&project.world, node_id.clone());
                 }
             });
         }
@@ -269,7 +341,6 @@ impl WorldEditorState {
             .filter(|n| n.parent_id.as_ref() == Some(node_id))
             .map(|n| n.id.clone())
             .collect();
-
         for child_id in children {
             self.render_tree_node_recursive(ui, project, &child_id, depth + 1);
         }
@@ -277,35 +348,26 @@ impl WorldEditorState {
 
     fn render_center_graph_canvas(&mut self, ui: &mut egui::Ui, project: &mut NgsProject) {
         ui.horizontal_wrapped(|ui| {
-            ui.weak("Leyenda:");
-            ui.colored_label(
-                Color32::from_rgb(115, 135, 165),
-                "-- Contencion jerarquica (parent_id)",
-            );
+            ui.spacing_mut().item_spacing = Vec2::new(14.0, 4.0);
+            ui.weak("Clic en un nodo = abre su Vinculacion y Nivel en la Ventana Principal");
             ui.separator();
-            ui.colored_label(
-                Color32::from_rgb(80, 225, 175),
-                "==> Ruta jugable Authored/Confirmada",
-            );
-            ui.separator();
-            ui.colored_label(
-                Color32::from_rgb(255, 150, 75),
-                "- -> Ruta Inferred (No confirmada)",
-            );
+            ui.colored_label(Color32::from_rgb(115, 135, 165), "-- Jerarquia");
+            ui.colored_label(Color32::from_rgb(80, 225, 175), "==> Portal Jugable");
+            ui.colored_label(Color32::from_rgb(255, 215, 90), "Borde Dorado = Conectado al seleccionado");
         });
+        ui.add_space(4.0);
 
         let avail = ui.available_rect_before_wrap();
         let (canvas_resp, painter) = ui.allocate_painter(avail.size(), Sense::click_and_drag());
         let canvas_rect = canvas_resp.rect;
 
-        painter.rect_filled(canvas_rect, 4.0, Color32::from_rgb(20, 23, 30));
+        painter.rect_filled(canvas_rect, 6.0, Color32::from_rgb(18, 21, 28));
         painter.rect_stroke(
             canvas_rect,
-            4.0,
-            Stroke::new(1.0, Color32::from_rgb(55, 62, 78)),
+            6.0,
+            Stroke::new(1.0, Color32::from_rgb(52, 60, 78)),
         );
 
-        // Mouse wheel zoom when hovered over canvas
         if canvas_resp.hovered() {
             let scroll_y = ui.input(|i| i.smooth_scroll_delta.y);
             if scroll_y.abs() > 0.5 {
@@ -315,7 +377,10 @@ impl WorldEditorState {
         }
 
         let zoom = project.world.view_layout.zoom.clamp(0.35, 2.50);
-        let pan = Vec2::new(project.world.view_layout.pan_x, project.world.view_layout.pan_y);
+        let pan = Vec2::new(
+            project.world.view_layout.pan_x,
+            project.world.view_layout.pan_y,
+        );
         let to_screen = |world_pt: NodeVisualPos| -> Pos2 {
             Pos2::new(
                 canvas_rect.min.x + pan.x + world_pt.x * zoom,
@@ -324,7 +389,7 @@ impl WorldEditorState {
         };
         let card_size = Vec2::new(NODE_CARD_W * zoom, NODE_CARD_H * zoom);
 
-        // 1. Draw containment hierarchy edges (`parent_id`) as subtle dashed lines
+        // 1. Containment edges (`parent_id`)
         for node in project.world.nodes.values() {
             if !self.provenance_filter.matches(node.source.kind) && node.kind != NodeKind::Root {
                 continue;
@@ -340,15 +405,15 @@ impl WorldEditorState {
                         &painter,
                         p_scr,
                         c_scr,
-                        Stroke::new(1.2, Color32::from_rgb(95, 112, 145)),
-                        7.0,
-                        5.0,
+                        Stroke::new(1.3, Color32::from_rgb(88, 106, 138)),
+                        8.0,
+                        6.0,
                     );
                 }
             }
         }
 
-        // 2. Draw playable navigation transitions (`WorldTransition`) with distinct parallel offsets (`T19`)
+        // 2. Playable transitions (`WorldTransition`), highlighting portals of selected_node!
         let transitions_snapshot: Vec<_> = project.world.transitions.values().cloned().collect();
         for tr in &transitions_snapshot {
             if !self.provenance_filter.matches(tr.source.kind) {
@@ -368,17 +433,21 @@ impl WorldEditorState {
             let dir = (b_center - a_center).normalized();
             let perp = Vec2::new(-dir.y, dir.x);
 
-            let start = a_center + perp * lane_offset + dir * (28.0 * zoom);
-            let end = b_center + perp * lane_offset - dir * (28.0 * zoom);
+            let start = a_center + perp * lane_offset + dir * (34.0 * zoom);
+            let end = b_center + perp * lane_offset - dir * (34.0 * zoom);
 
-            let is_sel = self.selected_transition.as_ref() == Some(&tr.id);
+            let touches_selected = self
+                .selected_node
+                .as_ref()
+                .map(|s| s == &tr.from_node || s == &tr.to_node)
+                .unwrap_or(false);
             let (_, prov_col) = provenance_badge(tr.source.kind);
-            let stroke_col = if is_sel {
-                Color32::from_rgb(255, 240, 120)
+            let stroke_col = if touches_selected {
+                Color32::from_rgb(255, 225, 95)
             } else {
                 prov_col
             };
-            let stroke = Stroke::new(if is_sel { 3.0 } else { 2.2 }, stroke_col);
+            let stroke = Stroke::new(if touches_selected { 2.8 } else { 2.0 }, stroke_col);
 
             if matches!(
                 tr.source.kind,
@@ -388,7 +457,7 @@ impl WorldEditorState {
             } else {
                 painter.line_segment([start, end], stroke);
             }
-            draw_arrowhead(&painter, start, end, stroke_col, 9.0 * zoom);
+            draw_arrowhead(&painter, start, end, stroke_col, 9.5 * zoom);
 
             let mid = start + (end - start) * 0.5;
             let guard_suffix = match &tr.guard {
@@ -396,18 +465,38 @@ impl WorldEditorState {
                 TransitionGuard::ScriptHandler { .. } => " [guard]",
             };
             painter.text(
-                mid + Vec2::new(0.0, -8.0),
+                mid + Vec2::new(0.0, -7.0),
                 egui::Align2::CENTER_BOTTOM,
                 format!("{} -> {}{}", tr.from_port, tr.to_spawn, guard_suffix),
-                egui::FontId::proportional((10.5 * zoom).clamp(8.5, 14.0)),
+                egui::FontId::proportional((11.0 * zoom).clamp(9.0, 14.0)),
                 stroke_col,
             );
         }
 
-        // 3. Draw and interact with node cards
+        // 3. Spacious node cards — single click selects & synchronizes binding in Main Window!
         let node_ids: Vec<NodeId> = project.world.nodes.keys().cloned().collect();
         let mut any_node_interacted = false;
         let mut sync_after_drag_release = false;
+
+        let connected_neighbors: std::collections::BTreeSet<NodeId> =
+            if let Some(sel) = &self.selected_node {
+                project
+                    .world
+                    .transitions
+                    .values()
+                    .filter_map(|t| {
+                        if &t.from_node == sel {
+                            Some(t.to_node.clone())
+                        } else if &t.to_node == sel {
+                            Some(t.from_node.clone())
+                        } else {
+                            None
+                        }
+                    })
+                    .collect()
+            } else {
+                std::collections::BTreeSet::new()
+            };
 
         for nid in node_ids {
             let Some(node) = project.world.nodes.get(&nid).cloned() else {
@@ -422,19 +511,15 @@ impl WorldEditorState {
                 .node_positions
                 .get(&nid)
                 .copied()
-                .unwrap_or(NodeVisualPos { x: 60.0, y: 60.0 });
+                .unwrap_or(NodeVisualPos { x: 70.0, y: 60.0 });
 
             let rect = Rect::from_min_size(to_screen(pos), card_size);
             let id = ui.make_persistent_id(("world_node_card", nid.as_str()));
             let resp = ui.interact(rect, id, Sense::click_and_drag());
 
-            if resp.clicked() {
+            if resp.clicked() || resp.double_clicked() {
                 any_node_interacted = true;
-                self.select_node(&project.world, nid.clone());
-            }
-            if resp.double_clicked() {
-                any_node_interacted = true;
-                self.action_double_click_node(&project.world, &nid);
+                self.select_node_and_sync_binding(&project.world, nid.clone());
             }
             if resp.dragged() {
                 any_node_interacted = true;
@@ -451,34 +536,54 @@ impl WorldEditorState {
             }
 
             let (k_label, k_col) = kind_badge(node.kind);
-            let (p_label, p_col) = provenance_badge(node.source.kind);
             let is_selected = self.selected_node.as_ref() == Some(&nid);
+            let is_portal_neighbor = !is_selected && connected_neighbors.contains(&nid);
 
             let bg_col = if is_selected {
-                Color32::from_rgb(42, 52, 74)
+                Color32::from_rgb(44, 58, 86)
             } else {
-                Color32::from_rgb(30, 35, 46)
+                Color32::from_rgb(29, 34, 46)
             };
             let border_col = if is_selected {
-                Color32::from_rgb(130, 225, 255)
+                Color32::from_rgb(120, 235, 255)
+            } else if is_portal_neighbor {
+                Color32::from_rgb(255, 215, 90)
             } else {
                 k_col
             };
 
-            painter.rect_filled(rect, 6.0 * zoom, bg_col);
+            painter.rect_filled(rect, 8.0 * zoom, bg_col);
             painter.rect_stroke(
                 rect,
-                6.0 * zoom,
-                Stroke::new(if is_selected { 2.4 } else { 1.4 }, border_col),
+                8.0 * zoom,
+                Stroke::new(if is_selected { 2.8 } else { 1.5 }, border_col),
             );
 
-            let pad = 7.0 * zoom;
+            let pad = 9.0 * zoom;
             painter.text(
                 rect.min + Vec2::new(pad, pad),
                 egui::Align2::LEFT_TOP,
                 format!("[{}] {}", k_label, node.display_name),
-                egui::FontId::proportional((12.5 * zoom).clamp(9.0, 16.0)),
+                egui::FontId::proportional((13.0 * zoom).clamp(9.5, 16.5)),
                 Color32::WHITE,
+            );
+
+            let (lv_txt, lv_col) = match &node.level_id {
+                Some(l) => (
+                    format!("Nivel vinculado: {}", l),
+                    Color32::from_rgb(105, 240, 165),
+                ),
+                None => (
+                    "Contenedor (sin mapa)".to_string(),
+                    Color32::from_rgb(165, 175, 195),
+                ),
+            };
+            painter.text(
+                rect.min + Vec2::new(pad, pad + 24.0 * zoom),
+                egui::Align2::LEFT_TOP,
+                lv_txt,
+                egui::FontId::proportional((11.0 * zoom).clamp(8.5, 14.0)),
+                lv_col,
             );
 
             let eff_gp = project
@@ -487,28 +592,14 @@ impl WorldEditorState {
                 .map(|g| g.0)
                 .unwrap_or_else(|| "-".to_string());
             painter.text(
-                rect.min + Vec2::new(pad, pad + 20.0 * zoom),
+                rect.min + Vec2::new(pad, pad + 45.0 * zoom),
                 egui::Align2::LEFT_TOP,
-                format!("ID: {} | {}", nid, eff_gp),
+                format!("Perfil: {}", eff_gp),
                 egui::FontId::proportional((10.5 * zoom).clamp(8.0, 13.5)),
-                Color32::from_rgb(180, 190, 210),
-            );
-
-            let lv_txt = node
-                .level_id
-                .as_ref()
-                .map(|l| format!("Level: {}", l))
-                .unwrap_or_else(|| "Sin LevelId".to_string());
-            painter.text(
-                rect.min + Vec2::new(pad, pad + 38.0 * zoom),
-                egui::Align2::LEFT_TOP,
-                format!("{} | {}", lv_txt, p_label),
-                egui::FontId::proportional((10.0 * zoom).clamp(8.0, 13.0)),
-                p_col,
+                Color32::from_rgb(185, 195, 215),
             );
         }
 
-        // Background canvas pan when not dragging a node card
         if !any_node_interacted && canvas_resp.dragged() {
             let d = canvas_resp.drag_delta();
             self.action_pan_canvas(&mut project.world, d.x, d.y);
@@ -518,12 +609,14 @@ impl WorldEditorState {
         }
     }
 
-    fn render_right_inspector_panel(&mut self, ui: &mut egui::Ui, project: &mut NgsProject) {
-        ui.heading("3. Inspector de Nodo y Portales");
+    /// Reusable node + portal inspector (accessible both in optional drawer and from Level Studio's Binding tab).
+    pub fn render_right_inspector_panel(&mut self, ui: &mut egui::Ui, project: &mut NgsProject) {
+        ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+        ui.heading("Vinculacion, Perfil y Portales");
         ui.separator();
 
         let Some(sel_id) = self.selected_node.clone() else {
-            ui.weak("Selecciona un nodo en la jerarquia o en el canvas.");
+            ui.weak("Selecciona un nodo en el Visor de Nodos.");
             return;
         };
         let Some(node) = project.world.nodes.get(&sel_id).cloned() else {
@@ -535,17 +628,16 @@ impl WorldEditorState {
             .show(ui, |ui| {
                 let (k_tag, k_col) = kind_badge(node.kind);
                 let (p_tag, p_col) = provenance_badge(node.source.kind);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.colored_label(k_col, format!("[{}]", k_tag));
                     ui.monospace(sel_id.as_str());
                     ui.colored_label(p_col, format!("({})", p_tag));
                 });
 
-                ui.add_space(4.0);
-                ui.label("Nombre visible:");
+                ui.label("Nombre del nodo:");
                 ui.horizontal(|ui| {
                     ui.text_edit_singleline(&mut self.rename_buffer);
-                    if ui.button("Aplicar").clicked() {
+                    if ui.button("Renombrar").clicked() {
                         let new_name = self.rename_buffer.clone();
                         if self
                             .action_rename_node(&mut project.world, &sel_id, &new_name)
@@ -556,9 +648,7 @@ impl WorldEditorState {
                     }
                 });
 
-                // Reparent selector & delete button for non-root nodes
                 if sel_id != project.world.root_node {
-                    ui.add_space(4.0);
                     let cur_parent = node
                         .parent_id
                         .as_ref()
@@ -573,7 +663,7 @@ impl WorldEditorState {
                         .collect();
 
                     ui.horizontal(|ui| {
-                        ui.label("Padre (contencion):");
+                        ui.label("Padre:");
                         egui::ComboBox::from_id_salt("inspector_parent_combo")
                             .selected_text(&cur_parent)
                             .show_ui(ui, |ui| {
@@ -581,7 +671,10 @@ impl WorldEditorState {
                                     if ui
                                         .selectable_label(
                                             node.parent_id.as_ref() == Some(pid),
-                                            format!("{} ({})", project.world.nodes[pid].display_name, pid),
+                                            format!(
+                                                "{} ({})",
+                                                project.world.nodes[pid].display_name, pid
+                                            ),
                                         )
                                         .clicked()
                                         && self
@@ -600,7 +693,7 @@ impl WorldEditorState {
 
                     if ui
                         .button(
-                            RichText::new("Eliminar Nodo Seleccionado")
+                            RichText::new("Eliminar Nodo")
                                 .color(Color32::from_rgb(255, 120, 120)),
                         )
                         .clicked()
@@ -612,261 +705,194 @@ impl WorldEditorState {
                 }
 
                 ui.separator();
-                self.render_inspector_gameplay_and_level(ui, project, &sel_id, &node);
+                ui.label(RichText::new("Perfil de Juego (GameplayProfile)").strong());
+                let profile_ids: Vec<GameplayProfileId> =
+                    project.world.profiles.keys().cloned().collect();
+                let current_override_label = node
+                    .gameplay_override
+                    .as_ref()
+                    .map(|g| g.as_str().to_string())
+                    .unwrap_or_else(|| "Heredar del padre".to_string());
+
+                egui::ComboBox::from_id_salt("inspector_gp_override")
+                    .selected_text(current_override_label)
+                    .show_ui(ui, |ui| {
+                        if ui
+                            .selectable_label(node.gameplay_override.is_none(), "Heredar del padre")
+                            .clicked()
+                            && self
+                                .action_set_gameplay_override(&mut project.world, &sel_id, None)
+                                .is_ok()
+                        {
+                            project.auto_sync_workspace();
+                        }
+                        for pid in &profile_ids {
+                            let pname = &project.world.profiles[pid].display_name;
+                            if ui
+                                .selectable_label(
+                                    node.gameplay_override.as_ref() == Some(pid),
+                                    format!("{} ({})", pname, pid),
+                                )
+                                .clicked()
+                                && self
+                                    .action_set_gameplay_override(
+                                        &mut project.world,
+                                        &sel_id,
+                                        Some(pid.clone()),
+                                    )
+                                    .is_ok()
+                            {
+                                project.auto_sync_workspace();
+                            }
+                        }
+                    });
+
                 ui.separator();
-                self.render_inspector_ports_and_spawns(ui, project, &sel_id, &node);
-                ui.separator();
-                self.render_inspector_portals(ui, project, &sel_id);
-            });
-    }
-
-    fn render_inspector_gameplay_and_level(
-        &mut self,
-        ui: &mut egui::Ui,
-        project: &mut NgsProject,
-        sel_id: &NodeId,
-        node: &crate::world::model::WorldNode,
-    ) {
-        ui.label(RichText::new("GameplayProfile & Nivel").strong());
-        let effective = project
-            .world
-            .resolve_effective_gameplay_profile(sel_id)
-            .map(|g| g.0)
-            .unwrap_or_else(|| "-".to_string());
-        ui.weak(format!("Perfil efectivo resuelto: {}", effective));
-
-        let profile_ids: Vec<GameplayProfileId> = project.world.profiles.keys().cloned().collect();
-        let current_override_label = node
-            .gameplay_override
-            .as_ref()
-            .map(|g| g.as_str().to_string())
-            .unwrap_or_else(|| "Heredar del padre".to_string());
-
-        egui::ComboBox::from_id_salt("inspector_gp_override")
-            .selected_text(current_override_label)
-            .show_ui(ui, |ui| {
-                if ui
-                    .selectable_label(node.gameplay_override.is_none(), "Heredar del padre")
-                    .clicked()
-                    && self
-                        .action_set_gameplay_override(&mut project.world, sel_id, None)
-                        .is_ok()
-                {
-                    project.auto_sync_workspace();
+                ui.label(RichText::new("Puertos de Salida y Spawns de Entrada").strong());
+                for port in node.ports.values() {
+                    ui.monospace(format!("  Salida: {} ({})", port.id, port.display_name));
                 }
-                for pid in &profile_ids {
-                    let pname = &project.world.profiles[pid].display_name;
-                    if ui
-                        .selectable_label(
-                            node.gameplay_override.as_ref() == Some(pid),
-                            format!("{} ({})", pname, pid),
-                        )
-                        .clicked()
-                        && self
-                            .action_set_gameplay_override(
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut self.new_port_id).desired_width(90.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.new_port_label).desired_width(105.0));
+                    if ui.button("+ Salida").clicked() {
+                        let pid = PortId::new(self.new_port_id.trim());
+                        let lbl = self.new_port_label.clone();
+                        if self
+                            .action_add_port(&mut project.world, &sel_id, pid, &lbl)
+                            .is_ok()
+                        {
+                            project.auto_sync_workspace();
+                        }
+                    }
+                });
+
+                if let Some(lv_id) = &node.level_id {
+                    if let Some(lv) = project.world.levels.get(lv_id) {
+                        for sp in lv.spawns.keys() {
+                            ui.monospace(format!("  Spawn en {}: {}", lv_id, sp));
+                        }
+                    }
+                }
+                for sp in node.spawns.keys() {
+                    ui.monospace(format!("  Spawn en nodo: {}", sp));
+                }
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut self.new_spawn_id).desired_width(90.0));
+                    ui.add(egui::DragValue::new(&mut self.new_spawn_x).prefix("X:"));
+                    ui.add(egui::DragValue::new(&mut self.new_spawn_y).prefix("Y:"));
+                    if ui.button("+ Spawn").clicked() {
+                        let sid = SpawnId::new(self.new_spawn_id.trim());
+                        if self
+                            .action_add_spawn(
                                 &mut project.world,
-                                sel_id,
-                                Some(pid.clone()),
+                                &sel_id,
+                                sid,
+                                self.new_spawn_x,
+                                self.new_spawn_y,
                             )
                             .is_ok()
+                        {
+                            project.auto_sync_workspace();
+                        }
+                    }
+                });
+
+                ui.separator();
+                ui.label(RichText::new("Conectar Nuevo Portal").strong());
+                ui.horizontal(|ui| {
+                    ui.label("Salida:");
+                    ui.text_edit_singleline(&mut self.portal_from_port);
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Nodo destino:");
+                    egui::ComboBox::from_id_salt("portal_target_node_combo")
+                        .selected_text(if self.portal_to_node.is_empty() {
+                            "(Elegir)"
+                        } else {
+                            &self.portal_to_node
+                        })
+                        .show_ui(ui, |ui| {
+                            for (nid, n) in &project.world.nodes {
+                                if nid != &project.world.root_node {
+                                    ui.selectable_value(
+                                        &mut self.portal_to_node,
+                                        nid.0.clone(),
+                                        format!("{} ({})", n.display_name, nid),
+                                    );
+                                }
+                            }
+                        });
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Spawn destino:");
+                    ui.text_edit_singleline(&mut self.portal_to_spawn);
+                });
+                ui.horizontal(|ui| {
+                    for (act, lbl) in [
+                        (ActivationKind::Touch, "Touch"),
+                        (ActivationKind::Interact, "Interact"),
+                        (ActivationKind::AutoOnComplete, "OnComplete"),
+                    ] {
+                        ui.selectable_value(&mut self.portal_activation, act, lbl);
+                    }
+                });
+                ui.checkbox(&mut self.portal_use_script_guard, "Guard NGScript (on_request)");
+                if self.portal_use_script_guard {
+                    ui.horizontal(|ui| {
+                        ui.text_edit_singleline(&mut self.portal_guard_script_id);
+                        ui.text_edit_singleline(&mut self.portal_guard_handler_id);
+                    });
+                }
+                if ui.button("+ Conectar Portal").clicked() {
+                    let guard = if self.portal_use_script_guard {
+                        TransitionGuard::ScriptHandler {
+                            script: ScriptId::new(self.portal_guard_script_id.trim()),
+                            handler: HandlerId::new(self.portal_guard_handler_id.trim()),
+                        }
+                    } else {
+                        TransitionGuard::Always
+                    };
+                    if self
+                        .action_connect_portal(
+                            &mut project.world,
+                            sel_id.clone(),
+                            PortId::new(self.portal_from_port.trim()),
+                            NodeId::new(self.portal_to_node.trim()),
+                            SpawnId::new(self.portal_to_spawn.trim()),
+                            self.portal_activation,
+                            guard,
+                        )
+                        .is_ok()
                     {
                         project.auto_sync_workspace();
                     }
                 }
-            });
 
-        ui.add_space(4.0);
-        match &node.level_id {
-            Some(lv_id) => {
-                ui.label(format!("LevelDefinition vinculado: {}", lv_id));
-                if ui.button("Abrir en Level Studio").clicked() {
-                    self.action_double_click_node(&project.world, sel_id);
-                }
-            }
-            None => {
-                if node.kind != NodeKind::Root
-                    && ui.button("+ Crear y Vincular LevelDefinition").clicked()
-                    && self
-                        .action_create_and_attach_level(&mut project.world, sel_id)
-                        .is_ok()
-                {
-                    project.auto_sync_workspace();
-                }
-            }
-        }
-    }
-
-    fn render_inspector_ports_and_spawns(
-        &mut self,
-        ui: &mut egui::Ui,
-        project: &mut NgsProject,
-        sel_id: &NodeId,
-        node: &crate::world::model::WorldNode,
-    ) {
-        ui.label(RichText::new("Puertos de Salida (PortId) y Entradas (SpawnId)").strong());
-        for port in node.ports.values() {
-            ui.monospace(format!("  Port: {} ({})", port.id, port.display_name));
-        }
-        ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.new_port_id).desired_width(95.0));
-            ui.add(egui::TextEdit::singleline(&mut self.new_port_label).desired_width(110.0));
-            if ui.button("+ Puerto").clicked() {
-                let pid = PortId::new(self.new_port_id.trim());
-                let lbl = self.new_port_label.clone();
-                if self
-                    .action_add_port(&mut project.world, sel_id, pid, &lbl)
-                    .is_ok()
-                {
-                    project.auto_sync_workspace();
-                }
-            }
-        });
-
-        let mut all_spawns: Vec<String> = node.spawns.keys().map(|s| s.0.clone()).collect();
-        if let Some(lv_id) = &node.level_id {
-            if let Some(lv) = project.world.levels.get(lv_id) {
-                for sp in lv.spawns.keys() {
-                    all_spawns.push(format!("{} (en {})", sp, lv_id));
-                }
-            }
-        }
-        for sp in &all_spawns {
-            ui.monospace(format!("  Spawn: {}", sp));
-        }
-        ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.new_spawn_id).desired_width(95.0));
-            ui.add(egui::DragValue::new(&mut self.new_spawn_x).prefix("X:"));
-            ui.add(egui::DragValue::new(&mut self.new_spawn_y).prefix("Y:"));
-            if ui.button("+ Spawn").clicked() {
-                let sid = SpawnId::new(self.new_spawn_id.trim());
-                let x = self.new_spawn_x;
-                let y = self.new_spawn_y;
-                if self
-                    .action_add_spawn(&mut project.world, sel_id, sid, x, y)
-                    .is_ok()
-                {
-                    project.auto_sync_workspace();
-                }
-            }
-        });
-    }
-
-    fn render_inspector_portals(
-        &mut self,
-        ui: &mut egui::Ui,
-        project: &mut NgsProject,
-        sel_id: &NodeId,
-    ) {
-        ui.label(RichText::new("Conectar Nuevo Portal / Ruta Jugable").strong());
-        ui.horizontal(|ui| {
-            ui.label("Desde PortId:");
-            ui.text_edit_singleline(&mut self.portal_from_port);
-        });
-        ui.horizontal(|ui| {
-            ui.label("Hacia NodeId:");
-            egui::ComboBox::from_id_salt("portal_target_node_combo")
-                .selected_text(if self.portal_to_node.is_empty() {
-                    "(Elegir destino)"
-                } else {
-                    &self.portal_to_node
-                })
-                .show_ui(ui, |ui| {
-                    for (nid, n) in &project.world.nodes {
-                        if nid != &project.world.root_node {
-                            ui.selectable_value(
-                                &mut self.portal_to_node,
-                                nid.0.clone(),
-                                format!("{} ({})", n.display_name, nid),
-                            );
+                ui.add_space(6.0);
+                let related: Vec<_> = project
+                    .world
+                    .transitions
+                    .values()
+                    .filter(|t| &t.from_node == &sel_id || &t.to_node == &sel_id)
+                    .cloned()
+                    .collect();
+                for tr in related {
+                    ui.horizontal(|ui| {
+                        ui.monospace(format!(
+                            "{}.{} -> {}.{}",
+                            tr.from_node, tr.from_port, tr.to_node, tr.to_spawn
+                        ));
+                        if ui.small_button("Desconectar").clicked()
+                            && self
+                                .action_disconnect_portal(&mut project.world, &tr.id)
+                                .is_ok()
+                        {
+                            project.auto_sync_workspace();
                         }
-                    }
-                });
-        });
-        ui.horizontal(|ui| {
-            ui.label("Hacia SpawnId:");
-            ui.text_edit_singleline(&mut self.portal_to_spawn);
-        });
-        ui.horizontal(|ui| {
-            ui.label("Activacion:");
-            for (act, lbl) in [
-                (ActivationKind::Touch, "Touch"),
-                (ActivationKind::Interact, "Interact"),
-                (ActivationKind::AutoOnComplete, "OnComplete"),
-            ] {
-                ui.selectable_value(&mut self.portal_activation, act, lbl);
-            }
-        });
-
-        ui.checkbox(
-            &mut self.portal_use_script_guard,
-            "Condicion NGScript (on_request -> bool; validacion completa en W6)",
-        );
-        if self.portal_use_script_guard {
-            ui.horizontal(|ui| {
-                ui.label("ScriptId:");
-                ui.text_edit_singleline(&mut self.portal_guard_script_id);
-                ui.label("Handler:");
-                ui.text_edit_singleline(&mut self.portal_guard_handler_id);
-            });
-        }
-
-        if ui.button("+ Conectar Portal").clicked() {
-            let guard = if self.portal_use_script_guard {
-                TransitionGuard::ScriptHandler {
-                    script: ScriptId::new(self.portal_guard_script_id.trim()),
-                    handler: HandlerId::new(self.portal_guard_handler_id.trim()),
-                }
-            } else {
-                TransitionGuard::Always
-            };
-            if self
-                .action_connect_portal(
-                    &mut project.world,
-                    sel_id.clone(),
-                    PortId::new(self.portal_from_port.trim()),
-                    NodeId::new(self.portal_to_node.trim()),
-                    SpawnId::new(self.portal_to_spawn.trim()),
-                    self.portal_activation,
-                    guard,
-                )
-                .is_ok()
-            {
-                project.auto_sync_workspace();
-            }
-        }
-
-        ui.add_space(6.0);
-        ui.label(RichText::new("Portales del Nodo").strong());
-        let related: Vec<_> = project
-            .world
-            .transitions
-            .values()
-            .filter(|t| &t.from_node == sel_id || &t.to_node == sel_id)
-            .cloned()
-            .collect();
-
-        if related.is_empty() {
-            ui.weak("Sin conexiones de navegacion en este nodo.");
-        }
-        for tr in related {
-            ui.horizontal(|ui| {
-                let selected = self.selected_transition.as_ref() == Some(&tr.id);
-                let summary = format!(
-                    "[{}] {}.{} -> {}.{}",
-                    tr.id, tr.from_node, tr.from_port, tr.to_node, tr.to_spawn
-                );
-                if ui.selectable_label(selected, summary).clicked() {
-                    self.selected_transition = Some(tr.id.clone());
-                }
-                if ui.small_button("X").clicked()
-                    && self
-                        .action_disconnect_portal(&mut project.world, &tr.id)
-                        .is_ok()
-                {
-                    project.auto_sync_workspace();
+                    });
                 }
             });
-        }
     }
 }
 

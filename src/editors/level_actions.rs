@@ -3,7 +3,7 @@ use crate::levels::{
     CellCollisionKind, CellGraphicRef, LayerDefinition, LayerKind, LevelBounds, LevelGraphicTile,
     MapCell, MetatileDefinition,
 };
-use crate::world::ids::{GraphicAssetId, LayerId, LevelId, MetatileId};
+use crate::world::ids::{GraphicAssetId, LayerId, LevelId, MetatileId, NodeId};
 use crate::world::model::WorldDocument;
 use crate::world::validation::validate_world_document;
 
@@ -19,6 +19,13 @@ pub enum LevelBrushTool {
     RectSelect,
     /// Edits the shared `LevelGraphicTile` definition in `world.graphic_tiles` (`T23`).
     EditSharedAsset,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LevelSidebarTab {
+    LayersAndTiles,
+    BindingAndSettings,
+    CellAndAsset8x8,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,8 +53,11 @@ pub struct CellClipboard {
 
 /// UI and command-history state for `Level Studio` (`W4`).
 pub struct LevelEditorState {
+    pub bound_node_id: Option<NodeId>,
     pub active_level_id: Option<LevelId>,
     pub active_layer_id: Option<LayerId>,
+    pub sidebar_tab: LevelSidebarTab,
+    pub attach_existing_level_choice: String,
     pub selected_cell_coords: Option<(u32, u32)>,
     pub tool: LevelBrushTool,
     pub active_graphic_brush: CellGraphicRef,
@@ -88,8 +98,11 @@ pub struct LevelEditorState {
 impl Default for LevelEditorState {
     fn default() -> Self {
         Self {
+            bound_node_id: None,
             active_level_id: None,
             active_layer_id: None,
+            sidebar_tab: LevelSidebarTab::LayersAndTiles,
+            attach_existing_level_choice: String::new(),
             selected_cell_coords: None,
             tool: LevelBrushTool::PaintInstance,
             active_graphic_brush: CellGraphicRef::Empty,
@@ -136,16 +149,31 @@ impl Default for LevelEditorState {
 
 impl LevelEditorState {
     pub fn ensure_active_level_selected(&mut self, world: &WorldDocument) {
-        let valid_current = self
-            .active_level_id
-            .as_ref()
-            .map(|id| world.levels.contains_key(id))
-            .unwrap_or(false);
-        if !valid_current {
-            if let Some(first_id) = world.levels.keys().next().cloned() {
-                self.open_level(world, first_id);
+        // If bound to a specific WorldNode that currently has NO `level_id`, keep `active_level_id = None`
+        // so Level Studio displays the explicit Node <-> Level Binding screen for that node!
+        if let Some(nid) = &self.bound_node_id {
+            if let Some(node) = world.nodes.get(nid) {
+                if let Some(lv_id) = &node.level_id {
+                    if self.active_level_id.as_ref() != Some(lv_id) {
+                        self.open_level(world, lv_id.clone());
+                    }
+                } else {
+                    self.active_level_id = None;
+                }
+            }
+        } else {
+            let valid_current = self
+                .active_level_id
+                .as_ref()
+                .map(|id| world.levels.contains_key(id))
+                .unwrap_or(false);
+            if !valid_current {
+                if let Some(first_id) = world.levels.keys().next().cloned() {
+                    self.open_level(world, first_id);
+                }
             }
         }
+
         if self.selected_shared_tile.is_none() {
             if let Some(first_tile) = world.graphic_tiles.keys().next().cloned() {
                 self.selected_shared_tile = Some(first_tile.clone());
@@ -153,6 +181,18 @@ impl LevelEditorState {
                     self.active_graphic_brush = CellGraphicRef::Tile(first_tile);
                 }
             }
+        }
+    }
+
+    /// Synchronizes `Level Studio` with a `WorldNode` clicked in the Node Viewer window:
+    /// opens its attached `LevelId` immediately, or shows the Node <-> Level Binding panel if unlinked.
+    pub fn sync_with_selected_world_node(&mut self, world: &WorldDocument, node_id: NodeId) {
+        self.bound_node_id = Some(node_id.clone());
+        if let Some(lv_id) = world.nodes.get(&node_id).and_then(|n| n.level_id.clone()) {
+            self.open_level(world, lv_id);
+        } else {
+            self.active_level_id = None;
+            self.active_layer_id = None;
         }
     }
 

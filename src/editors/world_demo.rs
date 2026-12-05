@@ -358,25 +358,25 @@ pub fn create_and_load_hybrid_demo_workspace(
     )
     .unwrap();
 
-    // 5. Clean, spacious 2D visual layout so all 8 cards and arrows are immediately legible
+    // 5. Clean, spacious 2D visual layout so all 9 cards and arrows have generous breathing room
     for (nid, x, y) in [
-        (root, 300.0, 20.0),
-        (w_green, 60.0, 130.0),
-        (nd_forest, 40.0, 275.0),
-        (sec_boss, 40.0, 430.0),
-        (w_sunlit, 335.0, 130.0),
-        (nd_village, 335.0, 275.0),
-        (rm_inn, 235.0, 445.0),
-        (rm_vault, 475.0, 445.0),
-        (mg_star, 610.0, 165.0),
+        (root, 360.0, 24.0),
+        (w_green, 60.0, 155.0),
+        (nd_forest, 50.0, 325.0),
+        (sec_boss, 50.0, 500.0),
+        (w_sunlit, 380.0, 155.0),
+        (nd_village, 380.0, 325.0),
+        (rm_inn, 245.0, 515.0),
+        (rm_vault, 535.0, 515.0),
+        (mg_star, 700.0, 210.0),
     ] {
         doc.view_layout
             .node_positions
             .insert(nid, NodeVisualPos { x, y });
     }
-    doc.view_layout.zoom = 0.88;
-    doc.view_layout.pan_x = 12.0;
-    doc.view_layout.pan_y = 8.0;
+    doc.view_layout.zoom = 0.90;
+    doc.view_layout.pan_x = 24.0;
+    doc.view_layout.pan_y = 14.0;
 
     project.world = doc;
     save_workspace(project, workspace_root)?;

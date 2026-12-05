@@ -36,6 +36,7 @@ enum ActiveTab {
 struct NesGameStudioApp {
     project: NgsProject,
     active_tab: ActiveTab,
+    show_world_graph_window: bool,
     world_editor: WorldEditorState,
     level_editor: LevelEditorState,
     graphics_editor: GraphicsEditorState,
@@ -61,6 +62,7 @@ impl Default for NesGameStudioApp {
         Self {
             project: NgsProject::default(),
             active_tab: ActiveTab::GraphicsGallery,
+            show_world_graph_window: false,
             world_editor: WorldEditorState::default(),
             level_editor: LevelEditorState::default(),
             graphics_editor: GraphicsEditorState::default(),
@@ -88,10 +90,17 @@ impl eframe::App for NesGameStudioApp {
             ctx.request_repaint();
         }
 
-        // BARRA DE MENÚ ESTÁNDAR DE WINDOWS (Archivo | Edición | Vista | Compilar | Ayuda)
-        egui::TopBottomPanel::top("main_menu_bar").show(ctx, |ui| {
-            egui::menu::bar(ui, |ui| {
-                // 1. MENÚ ARCHIVO (CON GESTIÓN COMPLETA DE WORKSPACE FASE G0)
+        // FILA 1: BARRA DE MENÚ LIMPIA Y ESPACIADA (Archivo | Edición | Vista | Compilar | Ayuda)
+        egui::TopBottomPanel::top("main_menu_bar")
+            .frame(
+                egui::Frame::none()
+                    .fill(Color32::from_rgb(24, 27, 36))
+                    .inner_margin(egui::Margin::symmetric(14.0, 6.0)),
+            )
+            .show(ctx, |ui| {
+                ui.spacing_mut().item_spacing = egui::Vec2::new(16.0, 6.0);
+                egui::menu::bar(ui, |ui| {
+                    // 1. MENÚ ARCHIVO (CON GESTIÓN COMPLETA DE WORKSPACE FASE G0)
                 ui.menu_button("Archivo", |ui| {
                     if ui
                         .button("✨ Crear Workspace para Juego Nuevo...")
@@ -118,12 +127,14 @@ impl eframe::App for NesGameStudioApp {
                             Ok(msg) => {
                                 self.graphics_editor.invalidate_texture();
                                 self.world_editor = WorldEditorState::default();
-                                self.world_editor.select_node(
-                                    &self.project.world,
-                                    crate::world::ids::NodeId::new("nd_village"),
-                                );
+                                let start_nid = crate::world::ids::NodeId::new("nd_village");
+                                self.world_editor
+                                    .select_node_and_sync_binding(&self.project.world, start_nid.clone());
+                                self.level_editor
+                                    .sync_with_selected_world_node(&self.project.world, start_nid);
                                 self.world_editor.last_info_banner = Some(msg.clone());
-                                self.active_tab = ActiveTab::WorldStudio;
+                                self.show_world_graph_window = true;
+                                self.active_tab = ActiveTab::LevelStudio;
                                 self.status_bar_msg = msg;
                             }
                             Err(e) => self.status_bar_msg = e,
@@ -284,10 +295,20 @@ impl eframe::App for NesGameStudioApp {
                 // 3. MENÚ VISTA / MÓDULOS
                 ui.menu_button("Vista", |ui| {
                     if ui
+                        .checkbox(
+                            &mut self.show_world_graph_window,
+                            "Ventana Independiente: Visor de Nodos (WorldGraph)",
+                        )
+                        .clicked()
+                    {
+                        ui.close_menu();
+                    }
+                    ui.separator();
+                    if ui
                         .radio_value(
                             &mut self.active_tab,
-                            ActiveTab::WorldStudio,
-                            "World Studio (WorldGraph: mundos, niveles y portales)",
+                            ActiveTab::LevelStudio,
+                            "Editor de Nivel y Vinculacion (Level Studio)",
                         )
                         .clicked()
                     {
@@ -296,8 +317,8 @@ impl eframe::App for NesGameStudioApp {
                     if ui
                         .radio_value(
                             &mut self.active_tab,
-                            ActiveTab::LevelStudio,
-                            "Level Studio (Tilemaps mayores a 256x240, capas y colisiones)",
+                            ActiveTab::WorldStudio,
+                            "Visor de Nodos acoplado en esta ventana",
                         )
                         .clicked()
                     {
@@ -370,30 +391,93 @@ impl eframe::App for NesGameStudioApp {
                     }
                 });
 
-                // Pestañas directas de navegación entre Estudios (sin reemplazar menús previos)
-                ui.separator();
-                ui.selectable_value(&mut self.active_tab, ActiveTab::WorldStudio, "World Studio");
-                ui.selectable_value(&mut self.active_tab, ActiveTab::LevelStudio, "Level Studio");
-                ui.selectable_value(&mut self.active_tab, ActiveTab::GraphicsGallery, "Asset Studio (G7)");
-                ui.selectable_value(&mut self.active_tab, ActiveTab::AudioJukebox, "Rockola");
-                ui.selectable_value(&mut self.active_tab, ActiveTab::SubroutinesInspector, "Codigo");
-                ui.separator();
-                if ui.small_button("✨ Nuevo Juego (Workspace)").clicked() {
-                    self.wizard_is_existing_game = false;
-                    self.show_workspace_wizard = true;
-                }
-                if ui.small_button("🚀 Importar Juego a Workspace").clicked() {
-                    self.wizard_is_existing_game = true;
-                    self.show_workspace_wizard = true;
-                }
-                if let Some(ws_dir) = &self.project.workspace_dir {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.colored_label(
-                        Color32::from_rgb(100, 230, 150),
-                        format!("📁 Workspace: {}", ws_dir.display()),
+                        Color32::from_rgb(130, 220, 175),
+                        format!("Proyecto: {}", self.project.game_title),
                     );
-                }
+                });
             });
         });
+
+        // FILA 2: BARRA ESPACIADA DE MÓDULOS Y VENTANA DE NODOS (Sin amontonamiento)
+        egui::TopBottomPanel::top("studio_navigation_bar")
+            .frame(
+                egui::Frame::none()
+                    .fill(Color32::from_rgb(19, 22, 30))
+                    .inner_margin(egui::Margin::symmetric(14.0, 8.0)),
+            )
+            .show(ctx, |ui| {
+                ui.spacing_mut().item_spacing = egui::Vec2::new(14.0, 8.0);
+                ui.horizontal_wrapped(|ui| {
+                    let viewer_label = if self.show_world_graph_window {
+                        "Visor de Nodos: Ventana Abierta"
+                    } else {
+                        "Abrir Ventana Visor de Nodos (WorldGraph)"
+                    };
+                    if ui
+                        .button(
+                            RichText::new(viewer_label)
+                                .strong()
+                                .color(Color32::from_rgb(110, 240, 175)),
+                        )
+                        .clicked()
+                    {
+                        self.show_world_graph_window = !self.show_world_graph_window;
+                    }
+
+                    ui.separator();
+                    ui.selectable_value(
+                        &mut self.active_tab,
+                        ActiveTab::LevelStudio,
+                        "Editor de Nivel y Vinculacion",
+                    );
+                    ui.selectable_value(
+                        &mut self.active_tab,
+                        ActiveTab::GraphicsGallery,
+                        "Personajes y Escenas (G7)",
+                    );
+                    ui.selectable_value(
+                        &mut self.active_tab,
+                        ActiveTab::AudioJukebox,
+                        "Rockola de Audio",
+                    );
+                    ui.selectable_value(
+                        &mut self.active_tab,
+                        ActiveTab::SubroutinesInspector,
+                        "Subrutinas ASM/C",
+                    );
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Demo Hibrida 4.0").clicked() {
+                            let demo_dir = self
+                                .wizard_target_parent_dir
+                                .join("HybridAdventure_Demo_Workspace");
+                            if let Ok(msg) =
+                                editors::world_demo::create_and_load_hybrid_demo_workspace(
+                                    &demo_dir,
+                                    &mut self.project,
+                                )
+                            {
+                                self.graphics_editor.invalidate_texture();
+                                self.world_editor = WorldEditorState::default();
+                                let start_nid = crate::world::ids::NodeId::new("nd_village");
+                                self.world_editor
+                                    .select_node_and_sync_binding(&self.project.world, start_nid.clone());
+                                self.level_editor
+                                    .sync_with_selected_world_node(&self.project.world, start_nid);
+                                self.show_world_graph_window = true;
+                                self.active_tab = ActiveTab::LevelStudio;
+                                self.status_bar_msg = msg;
+                            }
+                        }
+                        if ui.button("+ Nuevo Juego").clicked() {
+                            self.wizard_is_existing_game = false;
+                            self.show_workspace_wizard = true;
+                        }
+                    });
+                });
+            });
 
         self.render_workspace_wizard_window(ctx);
 
@@ -436,7 +520,27 @@ impl eframe::App for NesGameStudioApp {
                 });
         }
 
-        // PANEL CENTRAL
+        // VENTANA INDEPENDIENTE DEL SISTEMA OPERATIVO: VISOR DE NODOS (WORLDGRAPH)
+        if self.show_world_graph_window {
+            let mut keep_open = self.show_world_graph_window;
+            ctx.show_viewport_immediate(
+                egui::ViewportId::from_hash_of("ngs_worldgraph_detached_window"),
+                egui::ViewportBuilder::default()
+                    .with_title("NesGameStudio — Visor de Nodos (WorldGraph)")
+                    .with_inner_size([1040.0, 700.0]),
+                |vctx, _class| {
+                    if vctx.input(|i| i.viewport().close_requested()) {
+                        keep_open = false;
+                    }
+                    egui::CentralPanel::default().show(vctx, |ui| {
+                        self.world_editor.ui(vctx, ui, &mut self.project);
+                    });
+                },
+            );
+            self.show_world_graph_window = keep_open;
+        }
+
+        // PANEL CENTRAL DE LA VENTANA PRINCIPAL
         egui::CentralPanel::default().show(ctx, |ui| match self.active_tab {
             ActiveTab::WorldStudio => {
                 self.world_editor.ui(ctx, ui, &mut self.project);
@@ -455,14 +559,20 @@ impl eframe::App for NesGameStudioApp {
             }
         });
 
-        // Navegación contextual World Studio <-> Level Studio <-> Asset Studio (`W3` / `W4`)
-        if let Some(lv_id) = self.world_editor.requested_open_level.take() {
+        // Sincronización automática: seleccionar un nodo en el Visor de Nodos manda inmediatamente
+        // a su Vinculación y Editor de Nivel en la Ventana Principal
+        if let Some(selected_nid) = self.world_editor.just_selected_node.take() {
+            self.world_editor.requested_open_level = None;
+            self.level_editor
+                .sync_with_selected_world_node(&self.project.world, selected_nid);
+            self.active_tab = ActiveTab::LevelStudio;
+        } else if let Some(lv_id) = self.world_editor.requested_open_level.take() {
             self.level_editor.open_level(&self.project.world, lv_id);
             self.active_tab = ActiveTab::LevelStudio;
         }
         if self.level_editor.request_switch_to_world_studio {
             self.level_editor.request_switch_to_world_studio = false;
-            self.active_tab = ActiveTab::WorldStudio;
+            self.show_world_graph_window = true;
         }
         if self.level_editor.request_switch_to_asset_studio {
             self.level_editor.request_switch_to_asset_studio = false;
@@ -602,7 +712,17 @@ impl NesGameStudioApp {
                                 self.graphics_editor.invalidate_texture();
                                 self.world_editor = WorldEditorState::default();
                                 if !self.wizard_is_existing_game {
-                                    self.active_tab = ActiveTab::WorldStudio;
+                                    let start_nid = crate::world::ids::NodeId::new("nd_stage_01");
+                                    self.world_editor.select_node_and_sync_binding(
+                                        &self.project.world,
+                                        start_nid.clone(),
+                                    );
+                                    self.level_editor.sync_with_selected_world_node(
+                                        &self.project.world,
+                                        start_nid,
+                                    );
+                                    self.show_world_graph_window = true;
+                                    self.active_tab = ActiveTab::LevelStudio;
                                 }
                                 self.status_bar_msg = msg;
                                 should_close = true;
@@ -667,6 +787,15 @@ impl NesGameStudioApp {
     }
 }
 
+fn configure_spacious_studio_style(ctx: &egui::Context) {
+    let mut style = (*ctx.style()).clone();
+    style.spacing.item_spacing = egui::Vec2::new(10.0, 8.0);
+    style.spacing.button_padding = egui::Vec2::new(11.0, 6.0);
+    style.spacing.menu_margin = egui::Margin::same(8.0);
+    style.spacing.window_margin = egui::Margin::same(12.0);
+    ctx.set_style(style);
+}
+
 fn main() -> eframe::Result<()> {
     if std::env::args().any(|a| a == "--demo") {
         std::env::set_var("NGS_OPEN_DEMO", "1");
@@ -677,7 +806,7 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(WINDOW_TITLE)
-            .with_inner_size([1220.0, 760.0])
+            .with_inner_size([1360.0, 840.0])
             .with_visible(true)
             .with_active(true),
         ..Default::default()
@@ -686,6 +815,7 @@ fn main() -> eframe::Result<()> {
         WINDOW_TITLE,
         options,
         Box::new(|cc| {
+            configure_spacious_studio_style(&cc.egui_ctx);
             cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
             cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             #[cfg(target_os = "windows")]
@@ -701,10 +831,14 @@ fn main() -> eframe::Result<()> {
                     &demo_dir,
                     &mut app.project,
                 ) {
+                    let start_nid = crate::world::ids::NodeId::new("nd_village");
                     app.world_editor
-                        .select_node(&app.project.world, crate::world::ids::NodeId::new("nd_village"));
+                        .select_node(&app.project.world, start_nid.clone());
+                    app.level_editor
+                        .sync_with_selected_world_node(&app.project.world, start_nid);
                     app.world_editor.last_info_banner = Some(msg.clone());
-                    app.active_tab = ActiveTab::WorldStudio;
+                    app.show_world_graph_window = true;
+                    app.active_tab = ActiveTab::LevelStudio;
                     app.status_bar_msg = msg;
                 }
             }

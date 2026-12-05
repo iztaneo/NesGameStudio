@@ -63,6 +63,11 @@ pub struct WorldEditorState {
     pub last_info_banner: Option<String>,
     pub pending_level_studio_notice: Option<String>,
     pub requested_open_level: Option<LevelId>,
+    /// Emitted whenever the user selects a node (single-click in tree or canvas) so the main window
+    /// immediately navigates to and displays this node's Level binding & Level Studio.
+    pub just_selected_node: Option<NodeId>,
+    pub show_hierarchy_drawer: bool,
+    pub show_inspector_drawer: bool,
 }
 
 impl Default for WorldEditorState {
@@ -90,6 +95,9 @@ impl Default for WorldEditorState {
             last_info_banner: None,
             pending_level_studio_notice: None,
             requested_open_level: None,
+            just_selected_node: None,
+            show_hierarchy_drawer: true,
+            show_inspector_drawer: false,
         }
     }
 }
@@ -186,6 +194,16 @@ impl WorldEditorState {
         self.selected_transition = None;
     }
 
+    /// Triggered when the user clicks a node in the Node Viewer window or tree:
+    /// selects the node AND notifies the main window to show its Level binding & Level Editor immediately.
+    pub fn select_node_and_sync_binding(&mut self, world: &WorldDocument, node_id: NodeId) {
+        self.select_node(world, node_id.clone());
+        if let Some(lv_id) = world.nodes.get(&node_id).and_then(|n| n.level_id.clone()) {
+            self.requested_open_level = Some(lv_id);
+        }
+        self.just_selected_node = Some(node_id);
+    }
+
     /// Seeds initial visual positions for any node missing from `view_layout.node_positions`
     /// without altering game nodes or transitions (`T18`).
     pub fn ensure_layout_seeded(&mut self, world: &mut WorldDocument) {
@@ -226,8 +244,8 @@ impl WorldEditorState {
                     .node_positions
                     .entry(nid)
                     .or_insert_with(|| NodeVisualPos {
-                        x: 60.0 + (idx as f32) * 230.0,
-                        y: 50.0 + (depth as f32) * 145.0,
+                        x: 70.0 + (idx as f32) * 275.0,
+                        y: 55.0 + (depth as f32) * 168.0,
                     });
             }
         }
