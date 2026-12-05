@@ -15,6 +15,7 @@ mod workspace;
 use eframe::egui::{self, Color32, RichText};
 use editors::audio::AudioEditorState;
 use editors::graphics::GraphicsEditorState;
+use editors::world_actions::WorldEditorState;
 use project::NgsProject;
 use runtime::jukebox_apu::JukeboxEngine;
 use std::path::PathBuf;
@@ -24,6 +25,7 @@ const WINDOW_TITLE: &str = "NesGameStudio — IDE Visual de Remasterización HD,
 
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum ActiveTab {
+    WorldStudio,
     GraphicsGallery,
     AudioJukebox,
     SubroutinesInspector,
@@ -32,6 +34,7 @@ enum ActiveTab {
 struct NesGameStudioApp {
     project: NgsProject,
     active_tab: ActiveTab,
+    world_editor: WorldEditorState,
     graphics_editor: GraphicsEditorState,
     audio_editor: AudioEditorState,
     jukebox: JukeboxEngine,
@@ -55,6 +58,7 @@ impl Default for NesGameStudioApp {
         Self {
             project: NgsProject::default(),
             active_tab: ActiveTab::GraphicsGallery,
+            world_editor: WorldEditorState::default(),
             graphics_editor: GraphicsEditorState::default(),
             audio_editor: AudioEditorState::default(),
             jukebox: JukeboxEngine::new(),
@@ -247,6 +251,16 @@ impl eframe::App for NesGameStudioApp {
                     if ui
                         .radio_value(
                             &mut self.active_tab,
+                            ActiveTab::WorldStudio,
+                            "World Studio (WorldGraph: mundos, niveles y portales)",
+                        )
+                        .clicked()
+                    {
+                        ui.close_menu();
+                    }
+                    if ui
+                        .radio_value(
+                            &mut self.active_tab,
                             ActiveTab::GraphicsGallery,
                             "🎨 Gráficos (personajes, escenarios y colores)",
                         )
@@ -311,14 +325,12 @@ impl eframe::App for NesGameStudioApp {
                     }
                 });
 
-                // Indicador de la vista actual y botones rápidos de Workspace
+                // Pestañas directas de navegación entre Estudios (sin reemplazar menús previos)
                 ui.separator();
-                let current = match self.active_tab {
-                    ActiveTab::GraphicsGallery => "Vista actual: 🎨 Gráficos",
-                    ActiveTab::AudioJukebox => "Vista actual: 🎵 Rockola",
-                    ActiveTab::SubroutinesInspector => "Vista actual: 🔍 Código",
-                };
-                ui.weak(current);
+                ui.selectable_value(&mut self.active_tab, ActiveTab::WorldStudio, "World Studio");
+                ui.selectable_value(&mut self.active_tab, ActiveTab::GraphicsGallery, "Asset Studio (G7)");
+                ui.selectable_value(&mut self.active_tab, ActiveTab::AudioJukebox, "Rockola");
+                ui.selectable_value(&mut self.active_tab, ActiveTab::SubroutinesInspector, "Codigo");
                 ui.separator();
                 if ui.small_button("✨ Nuevo Juego (Workspace)").clicked() {
                     self.wizard_is_existing_game = false;
@@ -380,6 +392,9 @@ impl eframe::App for NesGameStudioApp {
 
         // PANEL CENTRAL
         egui::CentralPanel::default().show(ctx, |ui| match self.active_tab {
+            ActiveTab::WorldStudio => {
+                self.world_editor.ui(ctx, ui, &mut self.project);
+            }
             ActiveTab::GraphicsGallery => {
                 self.graphics_editor.ui(ctx, ui, &mut self.project);
             }
@@ -522,6 +537,10 @@ impl NesGameStudioApp {
                         match res {
                             Ok(msg) => {
                                 self.graphics_editor.invalidate_texture();
+                                self.world_editor = WorldEditorState::default();
+                                if !self.wizard_is_existing_game {
+                                    self.active_tab = ActiveTab::WorldStudio;
+                                }
                                 self.status_bar_msg = msg;
                                 should_close = true;
                             }
