@@ -278,3 +278,24 @@ fn t20_world_graph_layout_persists_across_workspace_save_and_reopen() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+
+#[test]
+fn test_hybrid_demo_workspace_populates_valid_nonlinear_world_graph() {
+    let tmp = make_temp_dir("demo");
+    let demo_ws = tmp.join("HybridAdventure_Demo_Workspace");
+
+    let mut proj = NgsProject::default();
+    crate::editors::world_demo::create_and_load_hybrid_demo_workspace(&demo_ws, &mut proj)
+        .expect("create hybrid demo workspace");
+
+    validate_world_document(&proj.world).expect("demo WorldDocument must validate");
+    assert_eq!(proj.world.nodes.len(), 9);
+    assert_eq!(proj.world.levels.len(), 4);
+    assert_eq!(proj.world.transitions.len(), 7);
+    assert!(demo_ws.join("world").join("world.json").is_file());
+    assert!(demo_ws.join("levels").join("LV_FOREST.json").is_file());
+    assert!(demo_ws.join("scripts").join("DungeonGate.ngscript").is_file());
+
+    let _ = fs::remove_dir_all(&tmp);
+}

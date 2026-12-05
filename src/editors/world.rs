@@ -117,6 +117,36 @@ impl WorldEditorState {
                 self.last_info_banner =
                     Some("WorldGraph sincronizado en el Workspace.".to_string());
             }
+            if ui
+                .button(
+                    RichText::new("Cargar Demo Hibrida 4.0")
+                        .strong()
+                        .color(Color32::from_rgb(120, 235, 160)),
+                )
+                .clicked()
+            {
+                let demo_dir = project
+                    .workspace_dir
+                    .clone()
+                    .and_then(|d| d.parent().map(|p| p.to_path_buf()))
+                    .unwrap_or_else(|| {
+                        std::env::current_dir()
+                            .unwrap_or_else(|_| std::path::PathBuf::from("."))
+                            .join("Workspaces")
+                    })
+                    .join("HybridAdventure_Demo_Workspace");
+                match crate::editors::world_demo::create_and_load_hybrid_demo_workspace(
+                    &demo_dir, project,
+                ) {
+                    Ok(msg) => {
+                        self.select_node(&project.world, NodeId::new("nd_village"));
+                        self.pending_level_studio_notice = None;
+                        self.last_diagnostic = None;
+                        self.last_info_banner = Some(msg);
+                    }
+                    Err(e) => self.last_diagnostic = Some(e),
+                }
+            }
         });
 
         // Honest banners for validation errors, actions, and W4 pending Level Studio

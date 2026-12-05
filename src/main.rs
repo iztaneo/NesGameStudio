@@ -89,10 +89,41 @@ impl eframe::App for NesGameStudioApp {
             egui::menu::bar(ui, |ui| {
                 // 1. MENÚ ARCHIVO (CON GESTIÓN COMPLETA DE WORKSPACE FASE G0)
                 ui.menu_button("Archivo", |ui| {
-                    if ui.button("✨ Crear Workspace para Juego Nuevo...").clicked() {
+                    if ui
+                        .button("✨ Crear Workspace para Juego Nuevo...")
+                        .clicked()
+                    {
                         self.wizard_is_existing_game = false;
                         self.show_workspace_wizard = true;
                         ui.close_menu();
+                    }
+                    if ui
+                        .button("🎮 Abrir Demo Interactiva WorldGraph 4.0 (HybridAdventure)...")
+                        .clicked()
+                    {
+                        ui.close_menu();
+                        let demo_dir = self
+                            .wizard_target_parent_dir
+                            .join("HybridAdventure_Demo_Workspace");
+                        self.jukebox.playing = false;
+                        self.audio_editor = editors::audio::AudioEditorState::default();
+                        match editors::world_demo::create_and_load_hybrid_demo_workspace(
+                            &demo_dir,
+                            &mut self.project,
+                        ) {
+                            Ok(msg) => {
+                                self.graphics_editor.invalidate_texture();
+                                self.world_editor = WorldEditorState::default();
+                                self.world_editor.select_node(
+                                    &self.project.world,
+                                    crate::world::ids::NodeId::new("nd_village"),
+                                );
+                                self.world_editor.last_info_banner = Some(msg.clone());
+                                self.active_tab = ActiveTab::WorldStudio;
+                                self.status_bar_msg = msg;
+                            }
+                            Err(e) => self.status_bar_msg = e,
+                        }
                     }
                     if ui
                         .button("🚀 Crear Workspace desde Juego Existente (.NES / .C)...")
@@ -605,6 +636,9 @@ impl NesGameStudioApp {
 }
 
 fn main() -> eframe::Result<()> {
+    if std::env::args().any(|a| a == "--demo") {
+        std::env::set_var("NGS_OPEN_DEMO", "1");
+    }
     #[cfg(target_os = "windows")]
     win32_show::ensure_on_default_desktop();
 
@@ -624,7 +658,25 @@ fn main() -> eframe::Result<()> {
             cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             #[cfg(target_os = "windows")]
             win32_show::force_show_window_after_creation(WINDOW_TITLE);
-            Ok(Box::new(NesGameStudioApp::default()))
+            let mut app = NesGameStudioApp::default();
+            if std::env::var("NGS_OPEN_DEMO").ok().as_deref() == Some("1")
+                || std::env::args().any(|a| a == "--demo")
+            {
+                let demo_dir = app
+                    .wizard_target_parent_dir
+                    .join("HybridAdventure_Demo_Workspace");
+                if let Ok(msg) = editors::world_demo::create_and_load_hybrid_demo_workspace(
+                    &demo_dir,
+                    &mut app.project,
+                ) {
+                    app.world_editor
+                        .select_node(&app.project.world, crate::world::ids::NodeId::new("nd_village"));
+                    app.world_editor.last_info_banner = Some(msg.clone());
+                    app.active_tab = ActiveTab::WorldStudio;
+                    app.status_bar_msg = msg;
+                }
+            }
+            Ok(Box::new(app))
         }),
     )
 }
